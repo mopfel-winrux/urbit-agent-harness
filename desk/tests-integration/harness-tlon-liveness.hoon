@@ -17,7 +17,7 @@
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.10.1..00.00.10)
   =.  wex.bowl
     %-  my
-    ~[[[/head ~zod %harness] [head /hand-events]] [[/activity ~zod %activity] [& /v4]]]
+    ~[[[/head ~zod %harness] [head /hand-events]] [[/activity ~zod %activity] [& /v6]]]
   =/  attempt
     |.
     =/  loaded  (~(on-load adapter bowl) !>(saved))

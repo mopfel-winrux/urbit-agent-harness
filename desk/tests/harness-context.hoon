@@ -276,7 +276,8 @@
     ==
   =/  v  (play:hl log)
   %+  expect-eq
-    !>((weld answered `(list item:h)`~[[%user left-out:hl] [%user 'Reference material'] [%user 'Short']]))
+    !>  %+  weld  answered
+        `(list item:h)`~[[%user left-out:hl] [%user 'Reference material'] [%user 'Short']]
   !>(items.v)
 ++  test-left-out-turn-keeps-tool-exchanges-whole
   =/  log=(list event:h)
@@ -316,10 +317,11 @@
       ==
 ::  Unmarked failures keep the input available to a later checkpoint.
 ::
+++  no-exchange  'No completed exchange or settled tool batch is available for compaction.'
 ++  test-unmarked-failures-retain-the-input
   =/  base=(list event:h)
     :*  [%input-admitted [%user 'Third']]
-        [%halted 'context budget: No completed exchange or settled tool batch is available for compaction.']
+        [%halted (cat 3 'context budget: ' no-exchange)]
         [%input-admitted [%user 'Second']]
         (refused raw-size)
     ==
@@ -331,7 +333,9 @@
   =/  v  (play:hl log)
   %-  expect
   !>  ?&  =(0 (notes items.before))
-          =(items.before (weld answered `(list item:h)`~[[%user 'HUGE paste'] [%user 'Second'] [%user 'Third']]))
+          .=  items.before
+          %+  weld  answered
+          `(list item:h)`~[[%user 'HUGE paste'] [%user 'Second'] [%user 'Third']]
           =(`'Small' summary.v)
           =(0 (notes items.v))
           (lien items.v |=(it=item:h =(it [%user 'HUGE paste'])))
@@ -394,15 +398,16 @@
     ==
   =/  plan  (plan:ctx (play:hl start) (lent start) ~ |=(view:h 1))
   ?>  ?=(%& -.plan)
+  =/  reason  'Compaction did not reduce the context; the previous context was retained.'
   =/  invalid=(list event:h)
-    :*  [%compaction-failed 0 'Compaction did not reduce the context; the previous context was retained.' [0 0]]
+    :*  [%compaction-failed 0 reason [0 0]]
         [%compaction-planned 0 p.plan]
         start
     ==
   =/  with-b=(list event:h)  [[%input-received (input 0v3 'Short B')] invalid]
   =/  log=(list event:h)
     :*  [%input-received (input 0v4 'Short C')]
-        [%halted (overflow:hl 'No completed exchange or settled tool batch is available for compaction.')]
+        [%halted (overflow:hl no-exchange)]
         with-b
     ==
   =/  b  (play:hl with-b)

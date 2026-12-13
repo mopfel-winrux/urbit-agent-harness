@@ -185,8 +185,9 @@
   ^-  sign:agent:gall
   =/  frame
     %+  rap  3
-    :~  '{"jsonrpc":"2.0","id":1,"method":"harness/provider/models","params":{"provider":"openai","url":'
-        (en:json:html s+url)  '}}'
+    :~
+      '{"jsonrpc":"2.0","id":1,"method":"harness/provider/models","params":{"provider":"openai","url":'
+      (en:json:html s+url)  '}}'
     ==
   =/  =update:v1:ac  [%messages 'picker' %agent ~[[id now:bowl frame]]]
   [%fact %acp-update-1 !>(update)]

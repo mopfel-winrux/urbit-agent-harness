@@ -22,29 +22,32 @@
 ::
 ++  anthropic
   ^-  (list @t)
-  :~  'http error 413: {"type":"error","error":{"type":"invalid_request_error","message":"Payload too large"}}'
-      'http error 400: {"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}'
-      'http error 400: {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}'
-      'http error 400: {"type":"error","error":{"type":"invalid_request_error","message":"input length and `max_tokens` exceed context limit: 198000 + 8192 > 200000"}}'
-      'http error 400: {"type":"error","error":{"type":"invalid_request_error","message":"Request size exceeds model context window"}}'
+  :~
+    'http error 413: {"type":"error","error":{"type":"invalid_request_error","message":"Payload too large"}}'
+    'http error 400: {"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}'
+    'http error 400: {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}'
+    'http error 400: {"type":"error","error":{"type":"invalid_request_error","message":"input length and `max_tokens` exceed context limit: 198000 + 8192 > 200000"}}'
+    'http error 400: {"type":"error","error":{"type":"invalid_request_error","message":"Request size exceeds model context window"}}'
   ==
 ++  openai
   ^-  (list @t)
-  :~  'http error 400: {"error":{"message":"Your input is too long.","type":"invalid_request_error","code":"context_length_exceeded"}}'
-      'http error 400: {"error":{"message":"Context length exceeded for this model."}}'
-      'http error 400: {"error":{"message":"This model\'s maximum context length is 128000 tokens.","code":null}}'
-      'http error 400: {"error":{"message":"Your input exceeds the context window of this model.","code":null}}'
-      'provider error: {"code":"context_length_exceeded","message":"Your input exceeds the context window of this model."}'
+  :~
+    'http error 400: {"error":{"message":"Your input is too long.","type":"invalid_request_error","code":"context_length_exceeded"}}'
+    'http error 400: {"error":{"message":"Context length exceeded for this model."}}'
+    'http error 400: {"error":{"message":"This model\'s maximum context length is 128000 tokens.","code":null}}'
+    'http error 400: {"error":{"message":"Your input exceeds the context window of this model.","code":null}}'
+    'provider error: {"code":"context_length_exceeded","message":"Your input exceeds the context window of this model."}'
   ==
 ++  openrouter
   ^-  (list @t)
-  :~  'http error 400: {"error":{"message":"This endpoint\'s maximum context length is 131072 tokens.","code":400}}'
-      'http error 400: {"error":{"message":"Input exceeds the maximum allowed input length.","code":400}}'
-      'http error 400: {"error":{"message":"Input exceeds maximum allowed input length","code":400}}'
-      'http error 400: {"error":{"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).","code":400}}'
-      'http error 400: {"error":{"message":"Exceeded model token limit: 262144","code":400}}'
-      'http error 400: {"error":{"message":"Input validation error: inputs tokens + max_new_tokens is longer than the model\'s context length.","code":400}}'
-      'http error 400: {"error":{"message":"Upstream error","code":"context_window_exceeded"}}'
+  :~
+    'http error 400: {"error":{"message":"This endpoint\'s maximum context length is 131072 tokens.","code":400}}'
+    'http error 400: {"error":{"message":"Input exceeds the maximum allowed input length.","code":400}}'
+    'http error 400: {"error":{"message":"Input exceeds maximum allowed input length","code":400}}'
+    'http error 400: {"error":{"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).","code":400}}'
+    'http error 400: {"error":{"message":"Exceeded model token limit: 262144","code":400}}'
+    'http error 400: {"error":{"message":"Input validation error: inputs tokens + max_new_tokens is longer than the model\'s context length.","code":400}}'
+    'http error 400: {"error":{"message":"Upstream error","code":"context_window_exceeded"}}'
   ==
 ++  all-sizes
   :(weld anthropic openai openrouter ~[chatgpt xai])
@@ -80,10 +83,11 @@
 ::  Groq sends its tokens-per-minute rate limit as a 413.
 ::
 ++  test-tpm-413-is-not-a-size-rejection
-  %-  expect
-  !>  ?&  !(oversized:failure 'http error 413: {"error":{"message":"Request too large for model `llama-3.3-70b-versatile` on tokens per minute (TPM): Limit 6000, Requested 9000.","type":"tokens","code":"rate_limit_exceeded"}}')
-          !(oversized:failure 'http error 413: {"error":{"message":"Request too large: on TPM (tpm) limit 6000"}}')
-      ==
+  =/  rate
+    'http error 413: {"error":{"message":"Request too large for model `llama-3.3-70b-versatile` on tokens per minute (TPM): Limit 6000, Requested 9000.","type":"tokens","code":"rate_limit_exceeded"}}'
+  =/  short
+    'http error 413: {"error":{"message":"Request too large: on TPM (tpm) limit 6000"}}'
+  (expect !>(&(!(oversized:failure rate) !(oversized:failure short))))
 ++  test-window-too-small-is-a-request-error
   =/  raw
     'http error 400: {"error":{"message":"The model context window too small for this request."}}'
