@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { resolve, dirname, join } from 'node:path'
 import { realpath, readFile, lstat } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
+import { Readable } from 'node:stream'
 import { parseArgs } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { RunnerJournal } from './runner-journal.mjs'
@@ -101,7 +102,7 @@ export async function createRunner({ ship, runner, key, state, repo, agentType =
     if (!response.ok) { await response.body?.cancel(); throw new Error(`Local agent rejected the request (${response.status}).`) }
     let text = '', calls = [], finish = null, done = false, delta = ''
     // Coalesce deltas to bound ship events and fsyncs without losing ordering.
-    for await (const frame of readSSE(response.body)) {
+    for await (const frame of readSSE(Readable.fromWeb(response.body, { signal }))) {
       if (frame.data === '[DONE]') { done = true; break }
       const value = JSON.parse(frame.data)
       if (value.error) throw new Error('Local agent interrupted; inspect its log.')
@@ -203,7 +204,14 @@ export async function createRunner({ ship, runner, key, state, repo, agentType =
           if (!response.headers.get('content-type')?.startsWith('text/event-stream')) throw new Error('Expected an SSE response.')
           log('Runner connected. Waiting for work.')
           backoff = reconnectMs
-          for await (const frame of readSSE(response.body, { onActivity: () => { clearTimeout(idle); idle = setTimeout(() => connection.abort(), 45_000) } })) await receive(frame)
+          // A fetch may resolve long before shutdown. Cancel the active read
+          // directly so an idle SSE connection cannot hold the journal open.
+          const stream = Readable.fromWeb(response.body, { signal: connection.signal })
+          const onActivity = () => {
+            clearTimeout(idle)
+            idle = setTimeout(() => connection.abort(), 45_000)
+          }
+          for await (const frame of readSSE(stream, { onActivity })) await receive(frame)
         }
       } catch (error) {
         if (stop.signal.aborted) break
