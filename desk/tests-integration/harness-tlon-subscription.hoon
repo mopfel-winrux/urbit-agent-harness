@@ -82,8 +82,8 @@
   (skim cards |=(c=card:agent:gall ?=([%pass [%activity ~] %agent *] c)))
 ++  test-acknowledged-watch-repairs-local-flag-on-reload-and-retry
   =/  s  fixture
-  =/  reloaded  (run fixture `[& /v4] %load)
-  =/  retried  (run fixture `[& /v4] %wake)
+  =/  reloaded  (run fixture `[& /v6] %load)
+  =/  retried  (run fixture `[& /v6] %wake)
   ;:  weld
       (expect !>(watching.saved.reloaded))
       (expect !>(watching.saved.retried))
@@ -94,21 +94,31 @@
   ==
 ++  test-pending-watch-is-not-duplicated-or-treated-as-connected
   =/  s  fixture
-  =/  out  (run s(watching &) `[| /v4] %load)
+  =/  out  (run s(watching &) `[| /v6] %load)
   (expect !>(&(!watching.saved.out =(~ (activity-cards cards.out)) ?=(^ wake.saved.out))))
+++  test-a-different-activity-path-is-replaced-before-catching-up
+  =/  out  (run fixture `[& /other] %load)
+  =/  expected=(list card:agent:gall)
+    :~  [%pass /activity %agent [~zod %activity] %leave ~]
+        [%pass /activity %agent [~zod %activity] %watch /v6]
+    ==
+  ;:  weld
+      (expect !>(!watching.saved.out))
+      (expect-eq !>(expected) !>(cards.out))
+  ==
 ++  test-missing-watch-and-kick-create-one-watch
   =/  s  fixture
   =/  loaded  (run s(watching &) ~ %load)
   =/  kicked  (run fixture ~ %kick)
-  =/  expected=(list card:agent:gall)  ~[[%pass /activity %agent [~zod %activity] %watch /v4]]
+  =/  expected=(list card:agent:gall)  ~[[%pass /activity %agent [~zod %activity] %watch /v6]]
   %-  expect
   !>  ?&  !watching.saved.loaded  =(expected (activity-cards cards.loaded))
           =(expected (activity-cards cards.kicked))
       ==
 ++  test-enable-reuses-watch-and-disable-only-leaves
   =/  s  fixture
-  =/  enabled  (run s(enabled.policy |) `[& /v4] %enable)
-  =/  disabled  (run fixture `[& /v4] %disable)
+  =/  enabled  (run s(enabled.policy |) `[& /v6] %enable)
+  =/  disabled  (run fixture `[& /v6] %disable)
   =/  expected=(list card:agent:gall)  ~[[%pass /activity %agent [~zod %activity] %leave ~]]
   %-  expect
   !>  ?&  watching.saved.enabled  =(~ (activity-cards cards.enabled))  !watching.saved.disabled
@@ -116,13 +126,13 @@
       ==
 ++  test-disabled-reload-never-subscribes
   =/  s  fixture
-  =/  out  (run s(enabled.policy |, watching &) `[& /v4] %load)
+  =/  out  (run s(enabled.policy |, watching &) `[& /v6] %load)
   (expect !>(&(!watching.saved.out =(~ (activity-cards cards.out)))))
 ::
 ++  test-configuration-reply-reports-the-applied-policy
   =/  saved  fixture
-  =/  enabled  (run saved(enabled.policy |) `[& /v4] %enable)
-  =/  disabled  (run saved `[& /v4] %disable)
+  =/  enabled  (run saved(enabled.policy |) `[& /v6] %enable)
+  =/  disabled  (run saved `[& /v6] %disable)
   ;:  weld
       (expect-eq !>((policy-json:policy policy.saved.enabled)) !>((reply-policy replies.enabled)))
       (expect-eq !>((policy-json:policy policy.saved.disabled)) !>((reply-policy replies.disabled)))
