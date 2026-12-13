@@ -1,5 +1,5 @@
 ::  Catalog metadata updates capacity without admitting or retrying model work.
-/-  h=harness, *harness-store, renew=harness-oauth
+/-  ac=acp, h=harness, *harness-store, renew=harness-oauth
 /+  *test, policy=harness-defaults, hl=harness, auth=harness-auth, mc=harness-model-context
 /=  head  /app/harness
 |%
@@ -50,6 +50,16 @@
     cards
   |=  c=card:agent:gall
   ^-((unit http-card:renew) ?:(?=([%pass [%model-context *] %arvo %i %request *] c) `c ~))
+++  release-request
+  |=  cards=(list card:agent:gall)
+  ^-  http-card:renew
+  =/  found
+    %+  murn  cards
+    |=  c=card:agent:gall
+    ^-  (unit http-card:renew)
+    ?:(?=([%pass [%codex-release *] %arvo %i %request *] c) `c ~)
+  ?>  ?=([* ~] found)
+  i.found
 ++  reply
   |=  raw=@t
   ^-  client-response:iris
@@ -62,9 +72,14 @@
   |=  ignored=*
   =/  loaded  (~(on-load head bowl) !>(fixture))
   =/  initial  !<(state-0 ~(on-save +.loaded bowl))
-  =/  sent  (requests -.loaded)
+  =/  lookup  (release-request -.loaded)
+  =/  fetched
+    %+  ~(on-arvo +.loaded bowl)
+      wire.lookup
+    [%iris %http-response (reply '{"version":"1.2.3"}')]
+  =/  sent  (requests -.fetched)
   =/  request  (snag 0 sent)
-  =/  updated  (~(on-arvo +.loaded bowl) wire.request [%iris %http-response catalog])
+  =/  updated  (~(on-arvo +.fetched bowl) wire.request [%iris %http-response catalog])
   =/  saved  !<(state-0 ~(on-save +.updated bowl))
   =/  again  (~(on-arvo +.updated bowl) wire.request [%iris %http-response catalog])
   =/  repeated  !<(state-0 ~(on-save +.again bowl))
@@ -78,7 +93,13 @@
   ;:  weld
       (expect-eq !>(1) !>((lent sent)))
       (expect-eq !>(%'GET') !>(method.request.request))
-      (expect-eq !>(device-models:auth) !>(url.request.request))
+      (expect-eq !>(codex-release-url:auth) !>(url.request.lookup))
+      (expect-eq !>(~) !>(header-list.request.lookup))
+      (expect-eq !>(~) !>((requests -.loaded)))
+      (expect-eq !>((cat 3 catalog-prefix:auth '1.2.3')) !>(url.request.request))
+      %-  expect
+      !>  %+  lien  header-list.request.request
+          |=([k=@t v=@t] =([k v] ['authorization' 'Bearer fixture-token']))
       %-  expect
       !>  %+  lien
             header-list.request.request
@@ -107,7 +128,9 @@
   |=  ignored=*
   =/  loaded  (~(on-load head bowl) !>(fixture))
   =/  initial  !<(state-0 ~(on-save +.loaded bowl))
-  =/  request  (snag 0 (requests -.loaded))
+  =/  lookup  (release-request -.loaded)
+  =/  fetched  (~(on-arvo +.loaded bowl) wire.lookup [%iris %http-response (reply '{}')])
+  =/  request  (snag 0 (requests -.fetched))
   %-  zing
   %+  turn
     ^-  (list client-response:iris)
@@ -115,13 +138,15 @@
         (reply '{"models":[{"slug":"gpt-6-luna","max_context_window":0}]}')
     ==
   |=  response=client-response:iris
-  =/  updated  (~(on-arvo +.loaded bowl) wire.request [%iris %http-response response])
+  =/  updated  (~(on-arvo +.fetched bowl) wire.request [%iris %http-response response])
   (expect-eq !>(initial) !>(!<(state-0 ~(on-save +.updated bowl))))
 ++  test-credential-identity-fences-late-catalog-responses
   %-  isolated
   |=  ignored=*
   =/  loaded  (~(on-load head bowl) !>(fixture))
-  =/  request  (snag 0 (requests -.loaded))
+  =/  lookup  (release-request -.loaded)
+  =/  fetched  (~(on-arvo +.loaded bowl) wire.lookup [%iris %http-response (reply '{}')])
+  =/  request  (snag 0 (requests -.fetched))
   =/  initial  !<(state-0 ~(on-save +.loaded bowl))
   =.  provider-keys.initial
     %+  ~(put by provider-keys.initial)
@@ -134,4 +159,80 @@
       wire.request
     [%iris %http-response catalog]
   (expect-eq !>(current) !>(!<(state-0 ~(on-save +.updated bowl))))
+++  test-release-timeout-dispatches-only-once
+  %-  isolated
+  |=  ignored=*
+  =/  loaded  (~(on-load head bowl) !>(fixture))
+  =/  lookup  (release-request -.loaded)
+  =/  at=@da  (add now:bowl ~s3)
+  =/  later  bowl
+  =.  now.later  at
+  =/  wake  (~(on-arvo +.loaded later) wire.lookup [%behn %wake ~])
+  =/  sent  (requests -.wake)
+  ?>  ?=([* ~] sent)
+  =/  late
+    %+  ~(on-arvo +.wake later)
+      wire.lookup
+    [%iris %http-response (reply '{"version":"1.2.3"}')]
+  =/  cancel=card:agent:gall  [%pass wire.lookup %arvo %i %cancel-request ~]
+  ;:  weld
+      (expect !>((lien -.wake |=(c=card:agent:gall =(c cancel)))))
+      (expect-eq !>(device-models:auth) !>(url.request.i.sent))
+      (expect-eq !>(~) !>((requests -.late)))
+  ==
+++  picker
+  |=  [id=@ud url=@t]
+  ^-  sign:agent:gall
+  =/  frame
+    %+  rap  3
+    :~
+      '{"jsonrpc":"2.0","id":1,"method":"harness/provider/models","params":{"provider":"openai","url":'
+      (en:json:html s+url)  '}}'
+    ==
+  =/  =update:v1:ac  [%messages 'picker' %agent ~[[id now:bowl frame]]]
+  [%fact %acp-update-1 !>(update)]
+++  picked
+  |=  cards=(list card:agent:gall)
+  ^-  http-card:renew
+  =/  found
+    %+  murn  cards
+    |=  c=card:agent:gall
+    ^-  (unit http-card:renew)
+    ?:(?=([%pass [%models *] %arvo %i %request *] c) `c ~)
+  ?>  ?=([* ~] found)
+  i.found
+++  test-picker-caches-release-and-retries-a-rejected-version-once
+  %-  isolated
+  |=  ignored=*
+  =/  loaded  (~(on-load head bowl) !>(fixture))
+  =/  ask  (~(on-agent +.loaded bowl) /acp/watch (picker 1 catalog-url:auth))
+  =/  lookup  (release-request -.ask)
+  =/  fetched
+    %+  ~(on-arvo +.ask bowl)
+      wire.lookup
+    [%iris %http-response (reply '{"version":"1.2.3"}')]
+  =/  sent  (picked -.fetched)
+  =/  again  (~(on-agent +.fetched bowl) /acp/watch (picker 2 catalog-url:auth))
+  =/  cached  (picked -.again)
+  =/  reject=sign-arvo  [%iris %http-response %finished [400 ~] ~]
+  =/  retry  (~(on-arvo +.again bowl) wire.sent reject)
+  =/  fallback  (picked -.retry)
+  =/  failed  (~(on-arvo +.retry bowl) wire.fallback reject)
+  ;:  weld
+      (expect-eq !>(~) !>(header-list.request.lookup))
+      (expect-eq !>((cat 3 catalog-prefix:auth '1.2.3')) !>(url.request.sent))
+      (expect-eq !>(url.request.sent) !>(url.request.cached))
+      (expect-eq !>(device-models:auth) !>(url.request.fallback))
+      (expect !>(!(lien -.failed |=(c=card:agent:gall ?=([%pass * %arvo %i %request *] c)))))
+  ==
+++  test-picker-refuses-a-different-providers-catalog
+  %-  isolated
+  |=  ignored=*
+  =/  loaded  (~(on-load head bowl) !>(fixture))
+  =/  asked  (~(on-agent +.loaded bowl) /acp/watch (picker 1 xai-models:auth))
+  =/  saved  !<(state-0 ~(on-save +.asked bowl))
+  ;:  weld
+      (expect-eq !>(~) !>(model-requests.saved))
+      (expect !>(!(lien -.asked |=(c=card:agent:gall ?=([%pass * %arvo %i %request *] c)))))
+  ==
 --

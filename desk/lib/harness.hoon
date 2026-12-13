@@ -58,6 +58,20 @@
   ?.  =(generation (request-generation session call-id))  |
   ?~  generation  &
   =(u.generation next-req.session)
+::  Only this prefix marks an unanswered turn for omission on admission.
+::
+++  overflow
+  |=  reason=@t
+  ^-  @t
+  (cat 3 'context overflow: ' reason)
+++  overflowed
+  |=  err=@t
+  ^-  ?
+  =('context overflow: ' (end [3 18] err))
+::  Stands in for an unanswered turn that could not be sent at any size.
+::
+++  left-out
+  '[This message was left out because the request containing it was too large for the model. The original is kept in the conversation log.]'
 ::  +play: fold the event log (newest first) into a view
 ::
 ++  play
@@ -92,7 +106,7 @@
     %config-replaced  view(config config.event)
     %input-admitted  (admit-item view item.event)
     %input-received  (admit-item view item.input.event)
-    %context-received  (append-item view [%user body.event])
+    %context-received  (append-item (leave-out view) [%user body.event])
     %command-completed  (append-item view [%assistant body.event ~])
     %memory-set  view
     ::  A recorded request is an admitted continuation. Clearing the error
@@ -217,12 +231,37 @@
 ++  admit-item
   |=  [=view:h it=item:h]
   ^-  view:h
+  =.  view  (leave-out view)
   %=  view
     items  [it items.view]
     positions  [revision.view positions.view]
     err  ~
     cancelled  ~
     compact-attempts  0
+  ==
+::  After a marked size failure, the next admission replaces the unanswered
+::  turn with one note, so later requests no longer carry what could not be
+::  sent. The events themselves are kept; only the replayed context changes.
+::  Items are newest-first here, and the note takes the first item's address.
+::
+++  leave-out
+  |=  =view:h
+  ^-  view:h
+  ?.  &(?=(^ err.view) (overflowed u.err.view))  view
+  =/  count
+    =/  items  items.view
+    =|  count=@ud
+    |-  ^-  @ud
+        ?~  items  count
+        ?:  ?=([%assistant * ~] i.items)  count
+        $(items t.items, count +(count))
+  ::  With nothing unanswered, consume the mark so fresh input is kept.
+  ?:  =(0 count)  view(err ~)
+  =/  first  (snag (dec count) positions.view)
+  %=  view
+    items  [[%user left-out] (slag count items.view)]
+    positions  [first (slag count positions.view)]
+    err  ~
   ==
 ::
 ++  add-usage
@@ -443,7 +482,7 @@
 ::  Consecutive failing tool results before halting.
 ::
 ++  max-fails  4
-::  Assistant turns since the last input before halting.
+::  Tool-using rounds per input. One final answer may follow without tools.
 ::
 ++  max-steps  24
 ::  +is-error: does a tool result body read as an error, by convention?
@@ -474,26 +513,32 @@
         ?.  (is-error body.i.reversed)  count
         $(reversed t.reversed, count +(count))
       ==
-::  +steps-since-input: assistant turns since the last admitted input
-::  (a %user item; tool results do not count as input)
+::  +steps-since-input: model answers recorded in .log (newest first) since
+::  the last admitted input. It reads the log, not the context, because a
+::  checkpoint replaces earlier answers in the context with a summary.
 ::
 ++  steps-since-input
-  |=  items=(list item:h)
+  |=  log=(list event:h)
   ^-  @ud
-  =/  reversed  (flop items)
   =|  count=@ud
   |-  ^-  @ud
-      ?~  reversed  count
-      ?:  ?=(%user -.i.reversed)  count
-      ?:  ?=(%assistant -.i.reversed)  $(reversed t.reversed, count +(count))
-      $(reversed t.reversed)
-::  +decide: what happens next; ~ means idle.
+      ?~  log  count
+      ?:  ?=(?(%input-received %input-admitted) -.i.log)  count
+      $(log t.log, count ?:(?=(%llm-completed -.i.log) +(count) count))
+::  +last-step: whether a request of .kind is a turn's last step, which may
+::  not call tools
+::
+++  last-step
+  |=  [kind=request-kind:h log=(list event:h)]
+  ^-  ?
+  &(=(%turn kind) =(max-steps (steps-since-input log)))
+::  +decide: what happens next; ~ means idle. .since is +steps-since-input.
 ::  The caller supplies a pure budget estimate. It is lazy so idle sessions
 ::  and outstanding tool work need not build a provider request just to decide
 ::  that nothing can run. A different encoding can supply a different estimate.
 ::
 ++  decide
-  |=  [=view:h budget=$-(~ @ud)]
+  |=  [=view:h since=@ud budget=$-(~ @ud)]
   ^-  (unit step:h)
   ?^  cancelled.view  ~
   ?^  pending.view  ~
@@ -524,8 +569,7 @@
         ' tool calls in a row failed. stopping so you can rethink or '
         'ask for help — send a new message to continue.'
     ==
-  =/  since  (steps-since-input items.view)
-  ?:  (gte since max-steps)
+  ?:  (gth since max-steps)
     :-  ~
     :-  %halt
     %+  rap  3

@@ -20,6 +20,13 @@
   ?>  =('system' (str:w i.p.messages 'role'))
   (str:w i.p.messages 'content')
 ::
+++  native-system
+  |=  body=json
+  ^-  @t
+  =/  blocks  (need (get:w body 'system'))
+  ?>  ?=(%a -.blocks)
+  (rap 3 (turn p.blocks |=(block=json (str:w block 'text'))))
+::
 ++  test-turn-instructions-lead-with-the-operating-ship
   =/  text  system.config:(identify:hp base %turn planet ~)
   =/  other  system.config:(identify:hp base %turn ~zod ~)
@@ -47,7 +54,7 @@
   ;:  weld
       (expect !>((starts lead (system-text (payload:hp view %turn ~)))))
       (expect !>((starts lead (str:w (payload:hp responses %turn ~) 'instructions'))))
-      (expect !>((starts lead (str:w (payload:hp native %turn ~) 'system'))))
+      (expect !>((starts lead (native-system (payload:hp native %turn ~)))))
   ==
 ++  test-turn-instructions-state-retention-routing
   =/  routed=view:h  base

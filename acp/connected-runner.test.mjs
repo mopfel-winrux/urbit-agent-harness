@@ -87,6 +87,23 @@ test('SSE prompt, claimed execution, streamed reply and duplicate POST receipt',
   await client.runner.close()
 })
 
+test('shutdown cancels an idle response body even when the transport ignores abort', async t => {
+  let cancelled = false
+  let source
+  const body = new ReadableStream({
+    start(controller) { source = controller },
+    cancel() { cancelled = true },
+  })
+  const fetchImpl = async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })
+  const f = await fixture(t, { fetchImpl })
+  const { runner } = await f.start()
+  await waitFor(() => body.locked)
+  // Release a stuck reader so a regression fails the assertion and still cleans up.
+  const deadline = setTimeout(() => source.close(), 2000)
+  try { await runner.close() } finally { clearTimeout(deadline) }
+  assert.ok(cancelled)
+})
+
 test('SSE reconnect resumes the cursor without invoking the agent again', async t => {
   const f = await fixture(t)
   const client = await f.start()
@@ -112,6 +129,22 @@ test('Harness tool result continues the same local ACP prompt over SSE', async t
   await waitFor(() => f.posts.filter(event => event.type === 'complete').length === 2)
   assert.match(f.posts.filter(event => event.type === 'complete')[1].response.choices[0].message.content, /ship clock result/)
   assert.equal((await f.frames()).filter(frame => frame.method === 'session/prompt').length, 1)
+})
+
+test('a step-limit prompt reaches the local agent with tool_choice none', async t => {
+  const f = await fixture(t, { harnessTools: ['current_time', 'calculate'] })
+  const tools = ['current_time', 'calculate'].map(name => ({ type: 'function', function: { name, parameters: { type: 'object' } } }))
+  const messages = [{ role: 'user', content: 'relay-twice' }]
+  await f.start()
+  f.publish(prompt('attempt-1', messages, { tools }))
+  await waitFor(() => f.posts.some(event => event.type === 'complete'))
+  const first = f.posts.find(event => event.type === 'complete').response.choices[0].message
+  f.publish(prompt('attempt-2', [...messages, first, { role: 'tool', tool_call_id: first.tool_calls[0].id, content: 'ship clock result' }], { tools, tool_choice: 'none' }))
+  await waitFor(() => f.posts.filter(event => event.type === 'complete').length === 2)
+  const choice = f.posts.filter(event => event.type === 'complete')[1].response.choices[0]
+  assert.equal(choice.finish_reason, 'stop')
+  assert.match(choice.message.content, /ship clock result/)
+  assert.match(choice.message.content, /not available|unavailable/)
 })
 
 test('cancellation interrupts an active attempt and a stale completion cannot restart it', async t => {

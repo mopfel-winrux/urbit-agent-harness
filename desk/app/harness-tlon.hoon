@@ -185,12 +185,16 @@
   ::  Gall owns the subscription. An acknowledged watch survives even when
   ::  processing its acknowledgement crashes before saving our local flag.
   =/  subscription  (~(get by wex.bowl) /activity our.bowl %activity)
-  ?^  subscription
+  ?:  &(?=(^ subscription) =(/v6 path.u.subscription))
     =.  watching  acked.u.subscription
     ?.  watching  schedule
     schedule:catch-up(error '')
+  ::  The subscription and catch-up scry must agree on the Activity feed.
+  ::  Release a different path before reusing its wire.
+  =?  cor  ?=(^ subscription)
+    (emit [%pass /activity %agent [our.bowl %activity] %leave ~])
   =.  watching  |
-  =.  cor  (emit [%pass /activity %agent [our.bowl %activity] %watch /v4])
+  =.  cor  (emit [%pass /activity %agent [our.bowl %activity] %watch /v6])
   schedule
 ::
 ++  watch-head
@@ -1597,8 +1601,8 @@
     %kick  boot
       %fact
     ?.  enabled.policy  cor
-    ?.  =(%activity-update-4 p.cage.sign)  cor
-    =/  update  !<(update:v8:a q.cage.sign)
+    ?.  =(%activity-update-6 p.cage.sign)  cor
+    =/  update  !<(update:v10:a q.cage.sign)
     ?.  ?=(%add -.update)  cor
     catch-up
   ==
@@ -2028,7 +2032,7 @@
 ++  recover
   ^+  cor
   ?.  head-live  schedule
-  =.  cor  catch-up
+  =?  cor  watching  catch-up
   ::  Resume only incomplete authorization setup. Ready conversations and
   ::  their surviving Gall subscriptions are left alone.
   =.  cor

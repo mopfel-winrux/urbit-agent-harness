@@ -19,7 +19,7 @@ test('OpenAI auth selects a fixed endpoint, catalog, and credential slot', () =>
   assert.equal(api.url, PROVIDERS.openai.endpoint)
   assert.equal(device.url, PROVIDERS.openai.deviceEndpoint)
   assert.equal(authMethod('openai', device), 'device')
-  assert.equal(catalogEndpoint('openai', device), PROVIDERS.openai.deviceModelsEndpoint)
+  assert.equal(catalogEndpoint('openai', device), 'https://chatgpt.com/backend-api/codex/models')
   assert.equal(credentialSlot('openai', 'device'), 'openai-device')
   assert.equal(credentialSlot('openai', 'api-key'), 'openai')
 })

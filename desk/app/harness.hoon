@@ -18,7 +18,7 @@
     shadow=harness-shadow, hp=harness-provider, auth=harness-auth,
     oauth=harness-oauth, search=harness-search, ht=harness-tools,
     hj=harness-json, command=harness-command, context=harness-context,
-    lcm-context=harness-lcm-context, corpus-lib=harness-corpus,
+    lcm-context=harness-lcm-context, lcm=harness-lcm, corpus-lib=harness-corpus,
     corpus-json=harness-corpus-json, peer-policy=harness-peer-policy,
     peer-trust=harness-peer-trust, failure=harness-failure,
     policy=harness-defaults, storage=harness-store,
@@ -73,6 +73,8 @@
   ==
 --
 %-  agent:dbug
+::  Release metadata is a short-lived cache outside the saved state.
+=|  codex-catalog=(unit [expires=@da url=@t])
 =|  state-0
 =*  state  -
 ^-  agent:gall
@@ -90,6 +92,7 @@
         |=  result=(quip card _this)
         ^-  (quip card _this)
         =*  updated  +.result
+        =.  codex-catalog  codex-catalog.updated
         =/  saved  !<(state-0 on-save:updated)
         =/  before-writes  writes.workspace
         =/  before-workspace  workspace
@@ -174,6 +177,7 @@
   ::
   ++  on-load
     |=  old-vase=vase
+    =.  codex-catalog  ~
     =/  new=state-0  (load:storage old-vase)
     =.  state  new(corpus-wake ~, schedule-wake ~)
     =.  wake.knowledge  ~
@@ -778,7 +782,7 @@
       ==
     ++  auth-response
       ?+  wire  request-response
-          [%hosted-auth @ @ ~]
+          [?(%hosted-auth %hosted-auth-catalog) @ @ ~]
         ?.  ?=([%iris %http-response *] sign)  (on-arvo:def wire sign)
         =/  out
           %:  receive:hosted-auth
@@ -786,6 +790,7 @@
             provider-keys
             i.t.wire
             (slav %ud i.t.t.wire)
+            =(%hosted-auth-catalog i.wire)
             client-response.sign
             now.bowl
           ==
@@ -817,6 +822,7 @@
         `this
       ==
     ++  request-response
+      ^-  (quip card _this)
       ?+  wire  deadline
           [%llm @ @ @ ~]
         =/  sid=session-id:h  i.t.wire
@@ -826,6 +832,21 @@
         =^  cards  state
           (handle-llm-response:hc sid req kind client-response.sign)
         [cards this]
+      ::
+          [%codex-release *]
+        release-response
+      ::
+          [?(%models %model-context) %codex-catalog @ *]
+        ?.  ?=([%iris %http-response *] sign)  (on-arvo:def wire sign)
+        =/  dest=path  [i.wire t.t.t.wire]
+        =/  same  =((slav %uv i.t.t.wire) (identity:oauth provider-keys 'openai'))
+        ?:  &(!same !?=(%progress -.client-response.sign))
+          request-response(wire dest, sign [%iris %http-response %cancel ~])
+        ?:  ?&  ?=(%finished -.client-response.sign)
+                !=(200 status-code.response-header.client-response.sign)
+            ==
+          [~[(model-list-card:hc dest 'openai-device' device-models:auth)] this]
+        request-response(wire dest)
       ::
           [%models @ ~]
         =/  req=@ud  (slav %ud i.t.wire)
@@ -858,6 +879,33 @@
         [cards this]
       ::
       ==
+    ++  release-response
+      ^-  (quip card _this)
+      ?>  ?=([%codex-release @ *] wire)
+      =/  dest=path  (snip `path`t.wire)
+      ?~  dest  (on-arvo:def wire sign)
+      =/  at  (slav %da (rear `path`wire))
+      ::  Before the deadline Iris can disarm the timer. From the deadline
+      ::  onward only Behn dispatches, even if a late reply arrives first.
+      ?.  ?=(?([%behn %wake *] [%iris %http-response *]) sign)  (on-arvo:def wire sign)
+      ?:  ?&  ?=([%iris %http-response *] sign)
+              |((gte now.bowl at) ?=(%progress -.client-response.sign))
+          ==
+        `this
+      =/  [cleanup=card url=@t]
+        ?:  ?=([%behn %wake *] sign)
+          [`card`[%pass wire %arvo %i %cancel-request ~] device-models:auth]
+        [`card`[%pass wire %arvo %b %rest at] (catalog-for-release:auth client-response.sign)]
+      =.  codex-catalog  `[(add now.bowl ~h6) url]
+      ?:  ?&  ?=([%model-context %openai-device @ ~] dest)
+              !=((slav %uv i.t.t.dest) (identity:model-context provider-keys 'openai-device'))
+          ==
+        [~[cleanup] this]
+      ?:  ?&  ?=([%models @ ~] dest)
+              !(~(has by model-requests) (slav %ud i.t.dest))
+          ==
+        [~[cleanup] this]
+      [~[cleanup (codex-card:hc dest url)] this]
     ++  deadline
       ?+  wire  (on-arvo:def wire sign)
       ::  Bounded summary lifetime; request identity makes a late wake harmless.
@@ -2706,7 +2754,7 @@
   =/  request  (request:memory-capture knowledge plan)
   ?:  (gth (estimate:hp request %memory ~) (input-budget:context max-context.config))
     (memory-finished | 'Memory evidence exceeds the summary model input budget.' [0 0])
-  [~[(llm-card sid.job id %memory request (sham plan))] state]
+  [~[(llm-card sid.job id %memory request (sham plan) |)] state]
 ++  memory-finished
   |=  [retry=? status=@t usage=usage:h]
   ^-  (quip card _state)
@@ -2989,7 +3037,7 @@
   =.  provider-keys  keys.renewal
   =/  cards  cards.renewal
   =?  cards  changed
-    (weld cards (request:model-context provider-keys (cat 3 provider '-device')))
+    (weld cards (context-request (cat 3 provider '-device')))
   =/  failed  failed.renewal
   ::  Renewal failures return through the same request identities as HTTP
   ::  responses. Ignore requests that have already finished or been replaced.
@@ -2998,6 +3046,7 @@
   ^-  (quip card _state)
   ?~  failed  [cards state]
   =/  =wire  wire.i.failed
+  =?  wire  ?=([%models %codex-catalog @ *] wire)  [%models t.t.t.wire]
   =/  message=@t  error.i.failed
   ?:  ?=([%models @ ~] wire)
     =/  request-id  (slav %ud i.t.wire)
@@ -3939,11 +3988,20 @@
   =/  url  (acp-param-string:wire-codec params 'url')
   ?.  &(?=(^ provider) ?=(^ url))
     (acp-fail rpc '-32602' 'Expected provider and url')
+  =/  credential=@t
+    ?:  &(=('xai' u.provider) =(xai-models:auth u.url))  'xai-device'
+    ?:  &(=('openai' u.provider) =(catalog-url:auth u.url))  'openai-device'
+    u.provider
+  ::  The picker selects a route. Only the ship chooses where to send its credential.
+  =/  endpoint  (endpoint:model-context credential)
+  ?~  endpoint  (acp-fail rpc '-32602' 'Unknown catalog provider')
+  ?.  |(=(u.endpoint u.url) &(=('openai-device' credential) =(catalog-url:auth u.url)))
+    (acp-fail rpc '-32602' 'Invalid catalog route')
   =/  request=@ud  next-model-request
   =.  next-model-request  +(next-model-request)
   =.  model-requests
     (~(put by model-requests) request [connection request-id])
-  [~[(model-list-card request u.provider u.url)] state]
+  [(model-list-cards /models/(scot %ud request) credential u.endpoint) state]
 ::
 ++  acp-session-rename
   |=  rpc=acp-request
@@ -4145,7 +4203,7 @@
     [:(weld recorded cards.handled completed driven) state]
   ?:  =(`['compact' ''] parsed-command)
     =^  recorded  session  (record-all sid session ~[event])
-    =/  compacted  (start-compaction sid session `id.input.event)
+    =/  compacted  (start-compaction sid session `id.input.event |)
     =/  started  cards.compacted
     =.  session  session.compacted
     =.  knowledge  knowledge.compacted
@@ -4330,7 +4388,7 @@
   =/  session  (need-session sid.action)
   =/  view  (play:hl log.session)
   ?:  |(?=(^ pending.view) !=(~ wait.view))  `state
-  =/  compacted  (start-compaction sid.action session ~)
+  =/  compacted  (start-compaction sid.action session ~ |)
   =/  cards  cards.compacted
   =.  session  session.compacted
   =.  knowledge  knowledge.compacted
@@ -4936,7 +4994,7 @@
       [cards session skills staged search-requests knowledge]
     ?-  -.u.decision
         %tools
-      =/  batch  (roll calls.u.decision (execute-tool view))
+      =/  batch  (roll calls.u.decision (execute-tool view (steps-since-input:hl log.session)))
       =.  skills  skills.batch
       =.  staged  staged.batch
       =.  search-requests  search-requests.batch
@@ -4949,7 +5007,7 @@
       [(weld cards requested) session skills staged search-requests knowledge]
     ::
         %compact
-      =/  compacted  (start-compaction sid session ~)
+      =/  compacted  (start-compaction sid session ~ &)
       =/  requested  cards.compacted
       =.  session  session.compacted
       =.  knowledge  knowledge.compacted
@@ -4964,7 +5022,7 @@
   ::  identity and return cards; their results enter through another event.
   ::
   ++  execute-tool
-    |=  =view:h
+    |=  [=view:h since=@ud]
     |:  [ call=*tool-call:h
           batch=[ events=*(list event:h)
                   cards=*(list card)
@@ -4976,6 +5034,8 @@
         ]
     ^+  batch
     |^
+      ?:  (gth since max-steps:hl)
+        (complete 'rejected: this turn reached its step limit, so the call was not run')
       ?.  (call-granted:ht call tools.config.view)
         (complete 'rejected: tool is not granted for this session')
       ?:  =('memory' name.call)  memory-tool
@@ -5120,8 +5180,9 @@
 ::  The plan event and request are emitted atomically. Coverage refers to the
 ::  pre-dispatch log and active prefix, not whatever happens to be current when
 ::  Iris finishes. A command is acknowledged only after completion (or refusal).
+::  With turn set, a refusal ends an unanswered turn: a terminal size failure.
 ++  start-compaction
-  |=  [sid=session-id:h =session:h input=(unit input-id:h)]
+  |=  [sid=session-id:h =session:h input=(unit input-id:h) turn=?]
   ^-  [cards=(list card) session=session:h knowledge=state:memory-types]
   =/  view  (play:hl log.session)
   =/  visible  (skills-visible sid skills)
@@ -5139,8 +5200,16 @@
     ==
   ?:  ?=(%| -.planned)
     =/  =event:h
-      ?~  input  [%halted (cat 3 'context budget: ' p.planned)]
-      [%command-completed u.input 'compact' p.planned]
+      ?^  input  [%command-completed u.input 'compact' p.planned]
+      ::  Below the attempt limit, a pending group or an earlier exchange is
+      ::  what the planner refused, so leaving the input out would not help.
+      ?:  ?&  turn
+              ?|  (gte compact-attempts.view 4)
+                  &(=(~ (group:lcm lcm.view)) =(~ (boundaries:context items.view)))
+              ==
+          ==
+        [%halted (overflow:hl p.planned)]
+      [%halted (cat 3 'context budget: ' p.planned)]
     =^  cards  session  (record-all sid session ~[event])
     [cards session knowledge]
   =/  config  ?~(children.p.planned leaf branch)
@@ -5164,6 +5233,7 @@
         %compaction
         visible
         `(request-data:memory-capture knowledge u.capture)
+        |
       ==
     ?:  %+  gth
           (div (add 3 (met 3 (en:json:html payload))) 4)
@@ -5173,7 +5243,7 @@
     ?~  capture  (~(del by compactions.maintenance.knowledge) sid)
     (~(put by compactions.maintenance.knowledge) sid u.capture)
   :_  [session knowledge]
-  :+  (llm-card sid req %compaction request checkpoint)
+  :+  (llm-card sid req %compaction request checkpoint |)
     :*  %pass  `wire`[%compact-timeout `@ta`sid (scot %ud req) (scot %uv checkpoint) ~]
         %arvo  %b  %wait  (add now.bowl ~m3)
     ==
@@ -5222,7 +5292,8 @@
   =.  next-req.session  +(req)
   =^  recorded  session
     (record-all sid session ~[[%llm-requested req kind] [%llm-routed req config.view]])
-  [(snoc recorded (llm-card sid req kind view (sham log.session))) session]
+  =/  last  (last-step:hl kind log.session)
+  [(snoc recorded (llm-card sid req kind view (sham log.session) last)) session]
 ++  next-fallback
   |=  [sid=session-id:h view=view:h kind=request-kind:h config=config:h]
   ^-  (unit config:h)
@@ -5270,7 +5341,8 @@
     :*  %pass  `wire`[%compact-timeout `@ta`sid (scot %ud request-id) (scot %uv checkpoint) ~]
         %arvo  %b  %wait  (add now.bowl ~m3)
     ==
-  `[(snoc cards (llm-card sid request-id kind candidate checkpoint)) session]
+  =/  last  (last-step:hl kind log.session)
+  `[(snoc cards (llm-card sid request-id kind candidate checkpoint last)) session]
 ++  provider-key
   |=  provider=@t
   ^-  @t
@@ -5282,7 +5354,7 @@
   ^-  (list card)
   %-  zing
   %+  turn  ~(tap in (silt (credentials:model-context config)))
-  |=(credential=@t (request:model-context provider-keys credential))
+  |=(credential=@t (context-request credential))
 ::
 ++  refresh-model-contexts
   ^-  (list card)
@@ -5301,7 +5373,7 @@
   =/  credentials  (silt slots)
   %-  zing
   %+  turn  ~(tap in credentials)
-  |=(credential=@t (request:model-context provider-keys credential))
+  |=(credential=@t (context-request credential))
 ::
 ++  handle-model-context
   |=  [credential=@t identity=@uvH response=client-response:iris]
@@ -5332,31 +5404,55 @@
       =.  sessions  (~(put by sessions) sid session)
       $(remaining t.remaining, cards (weld cards recorded))
 ::
-++  model-list-card
-  |=  [req=@ud provider=@t url=@t]
+++  context-request
+  |=  credential=@t
+  ^-  (list card)
+  =/  url  (endpoint:model-context credential)
+  ?~  url  ~
+  ?:  =('' (key:auth provider-keys credential))  ~
+  =/  =wire
+    /model-context/[credential]/(scot %uv (identity:model-context provider-keys credential))
+  (model-list-cards wire credential u.url)
+::
+++  model-list-cards
+  |=  [=wire credential=@t url=@t]
+  ^-  (list card)
+  ?.  &(=('openai-device' credential) (device-catalog:auth url))
+    ~[(model-list-card wire credential url)]
+  ?:  &(?=(^ codex-catalog) (lth now.bowl expires.u.codex-catalog))
+    ~[(codex-card wire url.u.codex-catalog)]
+  (codex-release-cards:auth [%codex-release wire] now.bowl)
+::
+++  codex-card
+  |=  [=wire url=@t]
   ^-  card
-  =/  credential=@t
-    ?:  (xai-route:auth url)  'xai-device'
-    ?.  =('openai' provider)  provider
-    ?:  (device-route:auth url)  'openai-device'
-    'openai'
+  ?>  ?=(^ wire)
+  =?  wire  !=(device-models:auth url)
+    [i.wire %codex-catalog (scot %uv (identity:oauth provider-keys 'openai')) t.wire]
+  (model-list-card wire 'openai-device' url)
+::
+++  model-list-card
+  |=  [=wire credential=@t url=@t]
+  ^-  card
   =/  key  (provider-key credential)
   =/  headers=header-list:http  ~[['accept' 'application/json']]
-  =?  headers  |(=('anthropic' provider) =('anthropic-device' provider))
+  =?  headers  |(=('anthropic' credential) =('anthropic-device' credential))
     [['anthropic-version' '2023-06-01'] headers]
-  =?  headers  =('anthropic-device' provider)
+  =?  headers  =('anthropic-device' credential)
     [['anthropic-beta' 'oauth-2025-04-20'] headers]
   =?  headers  !=('' key)
-    [?:(=('anthropic' provider) ['x-api-key' key] ['authorization' (cat 3 'Bearer ' key)]) headers]
+    ?:  =('anthropic' credential)  [['x-api-key' key] headers]
+    [['authorization' (cat 3 'Bearer ' key)] headers]
   =/  account  (provider-key 'openai-account')
-  =?  headers  &(!=('' account) =('openai' provider) (device-route:auth url))
+  =?  headers  &(!=('' account) =('openai-device' credential) (device-route:auth url))
     [['chatgpt-account-id' account] headers]
-  :*  %pass  `wire`[%models (scot %ud req) ~]
-      %arvo  %i  %request  [%'GET' url headers ~]  *outbound-config:iris
+  :*  %pass  wire
+      %arvo  %i  %request  [%'GET' url headers ~]
+      [0 3]
   ==
 ::
 ++  llm-card
-  |=  [sid=session-id:h req=@ud kind=request-kind:h =view:h checkpoint=@uvH]
+  |=  [sid=session-id:h req=@ud kind=request-kind:h =view:h checkpoint=@uvH last=?]
   ^-  card
   =.  view
     %:  identify:hp
@@ -5368,7 +5464,7 @@
     =/  evidence=(unit @t)
       ?.  &(?=(^ capture) =(%compaction kind) =(req id.u.capture))  ~
       `(request-data:memory-capture knowledge u.capture)
-    (payload-with-capture:hp view kind (skills-visible sid skills) evidence)
+    (payload-with-capture:hp view kind (skills-visible sid skills) evidence last)
   =/  body=@t  (en:json:html payload)
   =/  runner  (route:runner-lib url.config.view)
   ?^  runner
@@ -5426,37 +5522,60 @@
     =/  capture  (~(get by compactions.maintenance.knowledge) sid)
     =?  knowledge
       &(?=(%checkpoint-completed -.event) ?=(^ capture) =(req id.u.capture))
-      ?>  ?=(%finished -.response)
-      =/  parsed  (digest:hp url.request-config q.data:(need full-file.response))
-      ?>  ?=(%& -.parsed)
-      ?>  ?=(%assistant -.it.p.parsed)
-      =/  output  (compact-output:memory-capture body.it.p.parsed)
-      ?~  memories.output  knowledge
-      =/  result  (accept:memory-capture knowledge u.capture u.memories.output)
-      ?:  ?=(%| -.result)  knowledge
-      p.result
+      (accept-memories u.capture)
     =?  compactions.maintenance.knowledge  =(%compaction kind)
       (~(del by compactions.maintenance.knowledge) sid)
-    ::  No failover after user-visible output, explicit cancellation, or a
-    ::  semantic completion. Each attempt gets a fresh fenced request ID.
+    ::  A direct provider failure can be retried only before visible output.
+    =/  retry=?
+      ?&  ?=(%llm-failed -.event)
+          !=(refused:hp err.event)
+          ?=(~ (route:runner-lib url.request-config))
+          !?=(%cancel -.response)
+          |(?=(~ streamed) =(0 sent.u.streamed))
+      ==
+    =/  size  &(?=(%llm-failed -.event) (oversized:failure err.event))
     =/  fallback
-      ?.  ?&  ?=(%llm-failed -.event)
-              ?=(~ (route:runner-lib url.request-config))
-              !?=(%cancel -.response)
-              |(?=(~ streamed) =(0 sent.u.streamed))
-          ==
-        ~
+      ?.  &(retry !size)  ~
       (try-fallback sid session req kind)
     ?^  fallback
       [cards.u.fallback state(sessions (~(put by sessions) sid session.u.fallback))]
+    =/  recover  &(retry size =(%turn kind))
+    ::  A size rejection that ends the turn is marked, so the next admission
+    ::  leaves that turn out instead of sending it again.
+    =?  event  &(?=(%llm-failed -.event) =(%turn kind) !recover size)
+      [%llm-failed req (overflow:hl err.event)]
+    ::  A typed /compact has no failed input to leave out; its plan names it.
     =?  event  &(?=(%llm-failed -.event) =(%compaction kind))
-      [%compaction-failed req err.event [0 0]]
+      =/  marked
+        ?&  size
+            !&(?=(^ compaction.view) ?=(^ command.u.compaction.view))
+        ==
+      [%compaction-failed req ?.(marked err.event (overflow:hl err.event)) [0 0]]
     =/  events=(list event:h)  ~[event]
     =?  events  &(?=(%llm-completed -.event) ?=(^ reasoning) !=('' u.reasoning))
       [[%llm-reasoning req url.request-config model.request-config u.reasoning] events]
     =^  recorded  session  (record-all sid session events)
+    ::  Start compaction in this event, so the failure is never settled: the
+    ::  checkpoint re-issues the turn, or the planner's refusal halts it.
+    =/  compacted=[cards=(list card) =session:h knowledge=state:memory-types]
+      ?.  recover  [~ session knowledge]
+      (start-compaction sid session ~ &)
+    =.  session  session.compacted
+    =.  knowledge  knowledge.compacted
     =^  driven  state  (drive-put sid session)
-    [(weld recorded driven) state]
+    [:(weld recorded cards.compacted driven) state]
+  ++  accept-memories
+    |=  plan=pending:memory-types
+    ^+  knowledge
+    ?>  ?=(%finished -.response)
+    =/  parsed  (digest:hp url.request-config q.data:(need full-file.response))
+    ?>  ?=(%& -.parsed)
+    ?>  ?=(%assistant -.it.p.parsed)
+    =/  output  (compact-output:memory-capture body.it.p.parsed)
+    ?~  memories.output  knowledge
+    =/  result  (accept:memory-capture knowledge plan u.memories.output)
+    ?:  ?=(%| -.result)  knowledge
+    p.result
   ::  Only newly decoded text is sent to the waiting client. Keep the
   ::  complete response bytes until Iris supplies a terminal response.
   ::
@@ -5521,7 +5640,10 @@
       =/  invalid
         ?~  lcm-plan.view  (validate:context view u.compaction.view stop.p.parsed item)
         (validate:lcm-context view u.lcm-plan.view stop.p.parsed item)
-      ?^  invalid  [%compaction-failed req u.invalid u.p.parsed]
+      ::  A failed summary during size recovery ends that turn too.
+      ?^  invalid
+        =/  err  ?~((refused:hs log.session) u.invalid (overflow:hl u.invalid))
+        [%compaction-failed req err u.p.parsed]
       ?>  ?=([%assistant * ~] item)
       =/  reply=(unit [input-id=input-id:h body=@t])
         ?~  command.u.compaction.view  ~

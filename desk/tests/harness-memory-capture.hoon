@@ -171,10 +171,31 @@
 ++  test-compaction-output-keeps-checkpoint-and-memory-validation-separate
   =/  empty  (compact-output:capture '{"summary":"A concise checkpoint.","memories":[]}')
   =/  bad  (compact-output:capture '{"summary":"A concise checkpoint.","memories":"wrong"}')
+  =/  object  '{"summary":"A concise checkpoint.","memories":[]}'
+  =/  fenced  (rap 3 '```json\0a' object '\0a```' ~)
+  =/  prose  (rap 3 'Here is the checkpoint: ' object ' Done.' ~)
+  =/  fenced-text  '```\0aFenced text.\0a```'
   ;:  weld
       (expect-eq !>('A concise checkpoint.') !>(summary.empty))
       (expect-eq !>('A concise checkpoint.') !>(summary.bad))
       (expect-eq !>(`'[]') !>(memories.empty))
-      (expect-eq !>(['' ~]) !>((compact-output:capture 'Not structured JSON')))
+      (expect-eq !>(['Plain summary.' ~]) !>((compact-output:capture ' Plain summary.\0a')))
+      (expect-eq !>(`'[]') !>(memories:(compact-output:capture fenced)))
+      (expect-eq !>('A concise checkpoint.') !>(summary:(compact-output:capture fenced)))
+      (expect-eq !>('A concise checkpoint.') !>(summary:(compact-output:capture prose)))
+      (expect-eq !>(`'[]') !>(memories:(compact-output:capture prose)))
+      (expect-eq !>(['Fenced text.' ~]) !>((compact-output:capture fenced-text)))
+      %+  expect-eq
+        !>(['Mentions {braces} only.' ~])
+      !>((compact-output:capture 'Mentions {braces} only.'))
+      (expect-eq !>(['' ~]) !>((compact-output:capture '{"summary":"cut off')))
+      (expect-eq !>(['' ~]) !>((compact-output:capture '{"memories":[]}')))
+      (expect-eq !>(['' ~]) !>((compact-output:capture ' \0a')))
   ==
+++  test-capture-accepts-fenced-json-array
+  =/  fenced=@t
+    (rap 3 '```json\0a' answer '\0a```\0a' ~)
+  =/  accepted  (accept:capture queued pending fenced)
+  ?>  ?=(%& -.accepted)
+  (expect !>((~(has by records.p.accepted) 'provisioning-privacy')))
 --

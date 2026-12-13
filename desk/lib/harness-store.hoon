@@ -138,6 +138,7 @@
 ++  migrate-memory-prefixes
   |=  state=state-0
   ^-  state-0
+  ?:  =(~ records.knowledge.state)  state
   ?:  (~(has by index.knowledge.state) ':prefix-index')  state
   =.  index.knowledge.state
     %+  roll  ~(tap by records.knowledge.state)
