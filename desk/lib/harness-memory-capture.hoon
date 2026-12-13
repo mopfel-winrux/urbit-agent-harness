@@ -250,10 +250,51 @@
   |=  body=@t
   ^-  [summary=@t memories=(unit @t)]
   ?:  (gth (met 3 body) 65.536)  ['' ~]
-  =/  parsed  (de:json:html body)
-  ?.  ?=([~ %o *] parsed)  ['' ~]
-  =/  memories  (get:j u.parsed 'memories')
-  [(str:j u.parsed 'summary') (bind memories en:json:html)]
+  =/  reply=tape  (unfence (trim-blank (trip body)))
+  =/  whole  (compact-object reply)
+  ?^  whole  u.whole
+  ?:  &(?=(^ reply) =('{' i.reply))  ['' ~]
+  =/  inner  (compact-object (embedded reply))
+  ?^  inner  u.inner
+  [(crip reply) ~]
+++  compact-object
+  |=  reply=tape
+  ^-  (unit [summary=@t memories=(unit @t)])
+  =/  parsed  (de:json:html (crip reply))
+  ?.  ?=([~ %o *] parsed)  ~
+  =/  summary  (str:j u.parsed 'summary')
+  ?:  =('' summary)  ~
+  `[summary (bind (get:j u.parsed 'memories') en:json:html)]
+++  embedded
+  |=  reply=tape
+  ^-  tape
+  =/  start  (find ~['{'] reply)
+  =/  end  (find ~['}'] (flop reply))
+  ?.  &(?=(^ start) ?=(^ end))  ~
+  =/  stop  (sub (lent reply) u.end)
+  ?:  (lte stop u.start)  ~
+  (slag u.start (scag stop reply))
+++  unfence
+  |=  reply=tape
+  ^-  tape
+  =/  fence  "```"
+  ?.  =(fence (scag 3 reply))  reply
+  =/  newline  (find "\0a" reply)
+  ?~  newline  reply
+  =/  rest=tape  (trim-blank (slag +(u.newline) reply))
+  =?  rest  =(fence (flop (scag 3 (flop rest))))
+    (trim-blank (scag (sub (lent rest) 3) rest))
+  rest
+++  trim-blank
+  |=  text=tape
+  ^-  tape
+  (flop (drop-blank (flop (drop-blank text))))
+++  drop-blank
+  |=  text=tape
+  ^-  tape
+  ?~  text  ~
+  ?.  |(=(' ' i.text) =('\09' i.text) =('\0a' i.text) =('\0d' i.text))  text
+  $(text t.text)
 ++  instruction
   ^-  @t
   %^  cat  3
@@ -286,7 +327,7 @@
   ?.  &((enabled:memory db sid.job.pending) =(barrier.pending barrier.db))
     [%| 'Capture is no longer enabled for this source.']
   ?:  (gth (met 3 body) 8.192)  [%| 'Capture output exceeds its limit.']
-  =/  parsed  (de:json:html body)
+  =/  parsed  (de:json:html (crip (unfence (trim-blank (trip body)))))
   ?.  ?=([~ %a *] parsed)  [%| 'Capture must return a JSON array.']
   ?:  (gth (lent p.u.parsed) 3)  [%| 'Capture returned too many memories.']
   =/  remaining  p.u.parsed

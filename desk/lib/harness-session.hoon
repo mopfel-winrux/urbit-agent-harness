@@ -24,7 +24,58 @@
   ::  on idle polling. The per-input attempt budget also bounds this work.
   ::
   ?:  &((lth compact-attempts.view 4) !=(~ (group:lcm lcm.view)))  `[%compact ~]
-  next
+  ::  After a compaction that followed a size rejection, send the turn again
+  ::  only if it shrank; the same request would be refused the same way.
+  ::  Compare bytes: the token estimate rounds, so a shrink of a few bytes
+  ::  could count as none.
+  ::
+  =/  rejected  (rejected-size view skills log)
+  ?~  rejected  next
+  ?:  (lth (encoded-bytes:provider view %turn skills) u.rejected)  next
+  `[%halt (overflow:head 'compaction did not make the request smaller')]
+::  The newest turn request since the last admission or explicit Retry, if a
+::  provider rejected it for size, and whether a compaction completed since.
+::
+++  refused
+  |=  log=(list event:h)
+  ^-  (unit [req=@ud compacted=?])
+  =/  compacted=?  |
+  =|  failed=(unit [req=@ud err=@t])
+  |-  ^-  (unit [req=@ud compacted=?])
+      ?~  log  ~
+      ?:  ?=(?(%input-received %input-admitted %retried) -.i.log)  ~
+      ?.  &(?=(%llm-requested -.i.log) =(%turn kind.i.log))
+        %=  $
+          log  t.log
+          compacted  |(compacted ?=(%checkpoint-completed -.i.log))
+          failed  ?.(?=(%llm-failed -.i.log) failed `[req.i.log err.i.log])
+        ==
+      ?.  &(?=(^ failed) =(req.i.log req.u.failed) (oversized:failure err.u.failed))
+        ~
+      `[req.i.log compacted]
+::  Measure the turn request a provider rejected for size, when compaction
+::  completed after that rejection and the route has not changed since. An
+::  admission or an explicit Retry ends the search, so they always dispatch.
+::
+++  rejected-size
+  |=  [=view:h skills=(map @t skill:h) log=(list event:h)]
+  ^-  (unit @ud)
+  =/  found  (refused log)
+  ?.  &(?=(^ found) compacted.u.found)  ~
+  =/  req  req.u.found
+  =/  dispatched
+    =/  rest  log
+    |-  ^-  (list event:h)
+        ?~  rest  ~
+        ?:  &(?=(%llm-routed -.i.rest) =(req req.i.rest))  rest
+        $(rest t.rest)
+  ?.  ?=([[%llm-routed *] *] dispatched)  ~
+  =*  route  config.i.dispatched
+  ?.  &(=(url.route url.config.view) =(model.route model.config.view))  ~
+  =/  sent  (play:head dispatched)
+  =.  memory.sent  memory.view
+  =.  tools.config.sent  tools.config.view
+  `(encoded-bytes:provider sent %turn skills)
 ::
 ++  inspect
   |=  [=session:h skills=(map @t skill:h)]

@@ -2,7 +2,7 @@
 ::  No I/O, credentials or session mutation. Decode into Harness nouns first;
 ::  only the head may accept a result against its outstanding request identity.
 /-  h=harness
-/+  ht=harness-tools, failure=harness-failure,
+/+  hl=harness, ht=harness-tools, failure=harness-failure,
     context=harness-context, memory=harness-memory, capture=harness-memory-capture,
     w=harness-provider-wire, anthropic=harness-anthropic, text=harness-text
 |%
@@ -30,6 +30,8 @@
 ::  Read one successful turn and its matching dispatch boundary. Checkpoint
 ::  usage measures summary work, not the retained conversation. A different
 ::  provider/model has its own tokenizer and cannot lend its count here.
+::  A marked size failure lets the next admission replace measured items, so
+::  like a checkpoint it ends the search until a newer turn is measured.
 ::
 ++  reported-usage
   |=  [log=(list event:h) config=config:h]
@@ -39,6 +41,11 @@
       ?~  log  ~
       =/  event  i.log
       ?:  ?=(?(%checkpoint-completed %compaction-completed) -.event)  ~
+      ?:  ?|  &(?=(%llm-failed -.event) (overflowed:hl err.event))
+              &(?=(%compaction-failed -.event) (overflowed:hl err.event))
+              &(?=(%halted -.event) (overflowed:hl reason.event))
+          ==
+        ~
       ?:  &(?=(%llm-completed -.event) (gth prompt.usage.event 0))
         (request-usage t.log (dec at) req.event usage.event config)
       $(log t.log, at (dec at))
@@ -330,6 +337,8 @@
   ?:  (responses-route url)  (parse-responses-sse body)
   (parse-chat-body body)
 ::
+++  refused  'provider refused the response'
+::
 ++  display-text
   |=  [url=@t body=@t]
   ?:  (anthropic-route url)  (stream-text:anthropic body)
@@ -505,6 +514,7 @@
       ?:  =('length' u.finish.collected)
         'provider response reached its output limit during a tool call'
       'incomplete tool call in provider stream'
+    ?:  |(refused.collected =('content_filter' u.finish.collected))  [%| refused]
     ?:  &(=('' text.collected) ?=(~ calls))
       [%| 'no completed output in response stream']
     =/  stop=stop-reason:h
@@ -518,6 +528,7 @@
         calls=(map @ud tool-call:h)
         finish=(unit @t)
         usage=usage:h
+        refused=$~(| ?)
     ==
   ::
   ++  collect-event
@@ -534,6 +545,7 @@
     =/  delta  (get:w choice 'delta')
     ?.  ?=([~ %o *] delta)  collected
     =.  text.collected  (cat 3 text.collected (str:w u.delta 'content'))
+    =?  refused.collected  !=('' (str:w u.delta 'refusal'))  &
     =/  fragments  (get:w u.delta 'tool_calls')
     ?.  ?=([~ %a *] fragments)  collected
     %=  collected
@@ -609,6 +621,8 @@
     ==
   =/  message  (get:w choice 'message')
   ?.  ?=([~ %o *] message)  [%| 'no message in choice']
+  ?:  |(=('content_filter' (str:w choice 'finish_reason')) !=('' (str:w u.message 'refusal')))
+    [%| refused]
   =/  content  (str:w u.message 'content')
   =/  calls=(list tool-call:h)
     =/  entries  (get:w u.message 'tool_calls')
@@ -663,6 +677,7 @@
     ?~  terminal.collected  [%| 'provider stream ended before completion']
     =/  stop  u.terminal.collected
     ?:  =(%error stop)  [%| 'provider response failed']
+    ?:  refused.collected  [%| refused]
     =?  stop  &(=(%stop stop) ?=(^ calls.collected))  %tool-calls
     [%& stop usage.collected [%assistant text.collected calls.collected]]
   ::
@@ -671,6 +686,7 @@
         calls=(list tool-call:h)
         terminal=(unit stop-reason:h)
         usage=usage:h
+        refused=$~(| ?)
     ==
   ::
   ++  collect-event
@@ -682,11 +698,20 @@
             =('response.failed' type)
             =('error' type)
         ==
+      =/  response  (fall (get:w event 'response') ~)
+      =/  details  (get:w response 'incomplete_details')
+      =/  reason  ?.(?=([~ %o *] details) ~ (get:w u.details 'reason'))
+      ::  A content filter's cut is a refusal. Its terminal is not a failure,
+      ::  so the refusal is what the request reports.
+      ?:  &(=('response.incomplete' type) =(`[%s 'content_filter'] reason))
+        collected(terminal `%stop, refused &)
+      ::  An incomplete response is cut off at its output limit when it names
+      ::  that limit or no reason at all; any other reason fails the request.
       =/  stop=stop-reason:h
         ?:  =('response.completed' type)  %stop
-        ?:  =('response.incomplete' type)  %length
+        ?.  =('response.incomplete' type)  %error
+        ?:  |(?=(?(~ [~ ~]) reason) =(`[%s 'max_output_tokens'] reason))  %length
         %error
-      =/  response  (fall (get:w event 'response') ~)
       =/  usage  (get:w response 'usage')
       =?  usage.collected  ?=([~ %o *] usage)
         [(num:w u.usage 'input_tokens') (num:w u.usage 'output_tokens')]
@@ -709,6 +734,9 @@
         %+  rap  3
         %+  turn  p.u.content
         |=(part=json (str:w part 'text'))
+      =?  refused.collected
+        (lien p.u.content |=(part=json =('refusal' (str:w part 'type'))))
+        &
       collected(text text)
     ?.  =('function_call' type)  collected
     =/  id  (get:w item 'call_id')
