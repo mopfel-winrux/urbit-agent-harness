@@ -13,14 +13,17 @@ const client = new Client(), observer = new Client()
 const tag = `compact-${randomUUID().slice(0, 8)}`
 const hand = new HandClient(observer, { hand: tag, worker: 'fixture' })
 const sessions = [], bindings = [], requests = []
-let mode = 'ok', url, savedModels
+let mode = 'ok', url, savedModels, measured = false
 const held = []
 const summary = 'Checkpoint: preserve the project constraints and source history.'
-function respond(res, content, finish = 'stop') {
+// A leaf compaction with memory evidence asks for one JSON object in one request.
+const structured = (body) => body.messages[0].content.includes('Return one JSON object with summary')
+const checkpoint = (body, text) => structured(body) ? JSON.stringify({ summary: text, memories: [] }) : text
+function respond(res, content, finish = 'stop', promptTokens = 100) {
   res.writeHead(200, { 'content-type': 'application/json' })
   res.end(JSON.stringify({ choices: [{ finish_reason: finish,
     message: { role: 'assistant', content } }],
-  usage: { prompt_tokens: 100, completion_tokens: 20 } }))
+  usage: { prompt_tokens: promptTokens, completion_tokens: 20 } }))
 }
 const server = createServer(async (req, res) => {
   const raw = await readText(req)
@@ -28,14 +31,27 @@ const server = createServer(async (req, res) => {
   const compact = body.messages?.[0]?.content?.startsWith('Produce a concise historical checkpoint')
   if (body.messages?.[0]?.content?.startsWith('Extract reusable shared knowledge')) return respond(res, '[]')
   requests.push({ body, compact })
-  if (!compact) return respond(res, 'ANSWER: ' + 'Useful project detail. '.repeat(40))
-  if (mode === 'hold') { held.push(res); return }
+  if (!compact && mode === 'oversized') {
+    mode = 'ok'
+    res.writeHead(400, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: { code: 'context_length_exceeded' } }))
+    return
+  }
+  if (!compact) return respond(res, 'ANSWER: ' + 'Useful project detail. '.repeat(40), 'stop', measured ? Math.ceil(raw.length / 4) : 100)
+  if (mode === 'hold') { held.push({ res, body }); return }
   if (mode === 'auth') { res.writeHead(401); res.end('{"error":"fixture key refused"}'); return }
-  if (mode === 'empty') return respond(res, ' \n')
-  if (mode === 'length') return respond(res, summary, 'length')
-  if (mode === 'expand') return respond(res, 'x'.repeat(8000))
-  return respond(res, summary)
+  if (mode === 'empty') return respond(res, checkpoint(body, ' \n'))
+  if (mode === 'broken') return respond(res, '{"summary":"cut off')
+  if (mode === 'plain') return respond(res, summary)
+  if (mode === 'fenced') return respond(res, '```json\n' + JSON.stringify({ summary, memories: [] }) + '\n```')
+  if (mode === 'length') return respond(res, checkpoint(body, summary), 'length')
+  if (mode === 'expand') return respond(res, checkpoint(body, 'x'.repeat(8000)))
+  return respond(res, checkpoint(body, summary))
 })
+const release = (text) => {
+  const { res, body } = held.shift()
+  respond(res, checkpoint(body, text))
+}
 const snapshot = (sessionId) => observer.call('harness/session/snapshot', { sessionId })
 const prompt = (sessionId, text, via = client) => via.call('session/prompt', {
   sessionId, prompt: [{ type: 'text', text }],
@@ -75,7 +91,7 @@ try {
   const sid = await make('manual')
   await prompt(sid, '/compact')
   assert.equal(requests.length, 0, 'short history is refused without inference')
-  assert.match((await snapshot(sid)).entries.at(-1).body, /No completed historical exchange/)
+  assert.match((await snapshot(sid)).entries.at(-1).body, /No completed exchange or settled tool batch/)
   // Use a clean session so the refusal command is not an extra source exchange.
   const compactSid = await make('success')
   await seed(compactSid)
@@ -90,7 +106,7 @@ try {
   assert.ok(!sent.messages.some((m) => m.content?.includes('RECENT_SOURCE') || m.content === '/compact'))
   assert.ok(!sent.tools, 'summary request has no tool grant')
   assert.equal(sent.max_tokens, 4096)
-  respond(held.shift(), summary)
+  release(summary)
   assert.equal((await pending).stopReason, 'end_turn')
   const after = await snapshot(compactSid)
   assert.equal(after.phase, 'idle')
@@ -114,8 +130,30 @@ try {
   await prompt(compactSid, '/context')
   assert.match((await snapshot(compactSid)).entries.at(-1).body, /Compaction tokens: 100 input, 20 output/)
 
+  // A provider can refuse a request that passes the local estimate.
+  const refusedSid = await make('provider-size-rejection')
+  await seed(refusedSid)
+  const refusedStart = requests.length
+  mode = 'oversized'
+  assert.equal((await prompt(refusedSid, 'KEEP_THIS_INPUT')).stopReason, 'end_turn')
+  const attempts = requests.slice(refusedStart)
+  assert.deepEqual(attempts.map((r) => r.compact), [false, true, false])
+  assert.equal(attempts[2].body.messages.at(-1).content.trimEnd(), 'KEEP_THIS_INPUT')
+  assert.ok(JSON.stringify(attempts[2].body).length < JSON.stringify(attempts[0].body).length)
+  assert.equal((await snapshot(refusedSid)).compactions, 1)
+
+  // With no exchange to summarize, retain the original only in history.
+  const loneSid = await make('single-oversized-input')
+  mode = 'oversized'
+  await assert.rejects(prompt(loneSid, 'TOO_LARGE_ON_ITS_OWN'))
+  await prompt(loneSid, 'Short follow-up')
+  const followUp = requests.at(-1).body.messages
+  assert.equal(followUp.at(-1).content.trimEnd(), 'Short follow-up')
+  assert.ok(!followUp.some((m) => m.content?.includes('TOO_LARGE_ON_ITS_OWN')))
+  assert.ok((await snapshot(loneSid)).entries.some((e) => e.body?.trimEnd() === 'TOO_LARGE_ON_ITS_OWN'))
+
   // Summary failures preserve context, halt without retry, and permit recovery.
-  for (const failure of ['empty', 'length', 'expand', 'auth']) {
+  for (const failure of ['empty', 'broken', 'length', 'expand', 'auth']) {
     const failedSid = await make(failure)
     await seed(failedSid)
     mode = failure
@@ -131,6 +169,20 @@ try {
     assert.equal((await snapshot(failedSid)).phase, 'idle')
   }
 
+  // The request asks for JSON but nothing enforces it, so other replies still compact.
+  for (const reply of ['plain', 'fenced']) {
+    const replySid = await make(reply)
+    await seed(replySid)
+    mode = reply
+    await prompt(replySid, '/compact')
+    const replied = await snapshot(replySid)
+    assert.equal(replied.phase, 'idle')
+    assert.equal(replied.compactions, 1)
+    mode = 'ok'
+    await prompt(replySid, 'Continue from the checkpoint')
+    assert.ok(requests.at(-1).body.messages.some((m) => m.content?.includes(summary)))
+  }
+
   // Cancellation settles the prompt promptly and fences the abandoned result.
   const cancelSid = await make('cancel')
   await seed(cancelSid)
@@ -142,7 +194,7 @@ try {
   await prompt(cancelSid, '/stop', observer)
   assert.equal((await cancelled).stopReason, 'cancelled')
   const cancelMs = Date.now() - start
-  respond(held.shift(), 'LATE_CHECKPOINT_MUST_NOT_APPEAR')
+  release('LATE_CHECKPOINT_MUST_NOT_APPEAR')
   await sleep(300)
   assert.equal((await snapshot(cancelSid)).compactions, 0)
   mode = 'ok'
@@ -160,7 +212,7 @@ try {
   await observer.pokeAgent('harness', 'harness-action', { send: { sid: raceSid, text: 'NEW_DURING_SUMMARY' } })
   await until('concurrent input admitted', async () => (await snapshot(raceSid)).entries.some((e) => e.body === 'NEW_DURING_SUMMARY'))
   mode = 'ok'
-  respond(held.shift(), summary)
+  release(summary)
   await raced
   assert.equal(requests.at(-1).compact, false, 'new input receives inference, not just a command acknowledgement')
   assert.equal(requests.at(-1).body.messages.at(-1).content, 'NEW_DURING_SUMMARY')
@@ -168,22 +220,36 @@ try {
   // Automatic compaction has the same budget/coverage policy and resumes the
   // original request, without inventing another user prompt or command reply.
   const autoSid = await make('automatic')
+  measured = true // Report real sizes, so the budget anchors on them.
   await seed(autoSid)
   const autoConfig = await client.call('harness/session/config', { sessionId: autoSid })
-  await client.call('harness/session/configure', { sessionId: autoSid, config: { ...autoConfig, key: '', 'max-context': 2200 } })
+  // The input budget is 65% of a window this small. Set it just above the last
+  // request, which the compacted one will fit, but below that request plus its
+  // reply at one token per byte, so the next turn needs compaction.
+  const autoBytes = JSON.stringify(requests.at(-1).body).length
+  const autoWindow = Math.ceil((autoBytes / 4 + 200) / 0.65)
+  await client.call('harness/session/configure', { sessionId: autoSid, config: { ...autoConfig, key: '', 'max-context': autoWindow } })
   const autoStart = requests.length
   await prompt(autoSid, 'Continue within the smaller window')
+  measured = false
   assert.deepEqual(requests.slice(autoStart).map((r) => r.compact), [true, false])
   assert.equal((await snapshot(autoSid)).compactions, 1)
 
   // The same history fits a larger model and compacts for a smaller one. No
   // absolute working-context cap; note content survives the model change too.
+  // Report each request's real size, as a provider would: the budget anchors on
+  // it. The window also has to cover one token per byte for each new 105 KB
+  // message, as reserved after a measured turn.
   const modelSid = await make('model-context')
+  const largeConfig = await client.call('harness/session/config', { sessionId: modelSid })
+  await client.call('harness/session/configure', { sessionId: modelSid, config: { ...largeConfig, key: '', 'max-context': 200000 } })
+  measured = true
   await prompt(modelSid, 'Historical material. '.repeat(5000))
   await prompt(modelSid, 'Further source data. '.repeat(5000))
   await prompt(modelSid, 'Recent exchange')
   await prompt(modelSid, `/remember ${tag}-project Exact durable constraint.`)
   await prompt(modelSid, 'Continue within the larger model window')
+  assert.ok(JSON.stringify(requests.at(-1).body).length / 4 > 48000, 'fixture exceeds 48k tokens')
   assert.equal((await snapshot(modelSid)).compactions, 0, 'large model does not compact at a fixed 48k')
   const modelConfig = await client.call('harness/session/config', { sessionId: modelSid })
   await client.call('harness/session/configure', { sessionId: modelSid, config: {
@@ -197,6 +263,8 @@ try {
   assert.ok(compactedModel.memory.some((note) => note.name === `${tag}-project` && note.body.startsWith('Exact durable constraint.')))
   assert.ok(requests.at(-1).body.messages.some((m) => m.role === 'user' && m.content?.includes(`${tag}-project: Exact durable constraint.`)))
   assert.ok(!requests.at(-2).body.messages.some((m) => m.content?.startsWith('Relevant shared memories')))
+  measured = false
+
   await observer.call('harness/session/recheck', { sessionId: modelSid })
   await until('independent note and checkpoint replay', async () => {
     const v = await observer.call('harness/session/verify', { sessionId: modelSid })
@@ -215,7 +283,7 @@ try {
   await client.call('harness/session/configure', { sessionId: switchSid, config: {
     ...switchConfig, key: '', model: 'next-model', url: 'https://chatgpt.com/backend-api/codex/responses',
   } })
-  respond(held.shift(), summary) // Still the Chat Completions response shape.
+  release(summary) // Still the Chat Completions response shape.
   await switched
   assert.equal((await snapshot(switchSid)).compactions, 1)
   assert.equal((await snapshot(switchSid)).model, 'next-model')
@@ -229,7 +297,7 @@ try {
   const input = await hand.observe(handSid, { event: 'compact', text: '/compact', actor: 'alice' })
   await until('hand summary held', () => held.length === 1)
   assert.ok(!(await hand.outbox()).some((p) => p.inputId === input.inputId), 'no premature success publication')
-  respond(held.shift(), summary)
+  release(summary)
   await until('hand checkpoint receipt', async () => (await hand.outbox()).some((p) => p.inputId === input.inputId && /Context compacted/.test(p.text)))
   await hand.observe(handSid, { event: 'context', text: '/context', actor: 'alice' })
   assert.ok((await hand.outbox()).some((p) => /Compaction tokens: 100 input, 20 output/.test(p.text)))
@@ -239,7 +307,7 @@ try {
   const cfg = await client.call('harness/session/config', { sessionId: largeSid })
   await client.call('harness/session/configure', { sessionId: largeSid, config: { ...cfg, key: '', 'max-context': 1000 } })
   const count = requests.length
-  await assert.rejects(prompt(largeSid, 'Huge indivisible ask. '.repeat(1000)), /context budget/)
+  await assert.rejects(prompt(largeSid, 'Huge indivisible ask. '.repeat(1000)), /context overflow/)
   assert.equal(requests.length, count)
 
   // Opt in for the actual three-minute Behn deadline. Native compaction avoids
@@ -262,7 +330,7 @@ try {
     assert.match(timedOut.error, /Compaction timed out/)
     assert.equal(timedOut.compactions, 0)
     assert.equal(requests.length, count, 'timeout does not retry')
-    respond(held.shift(), 'LATE_WATCHDOG_RESULT')
+    release('LATE_WATCHDOG_RESULT')
     await sleep(300)
     assert.equal((await snapshot(watchdogSid)).compactions, 0)
   }
@@ -276,7 +344,7 @@ try {
     'irreducible request blocked before dispatch',
   ] }, null, 2))
 } finally {
-  for (const res of held) res.destroy()
+  for (const { res } of held) res.destroy()
   const cleanupErrors = []
   const clean = async (label, action) => {
     try { await action() }
