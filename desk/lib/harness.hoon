@@ -482,7 +482,7 @@
 ::  Consecutive failing tool results before halting.
 ::
 ++  max-fails  4
-::  Assistant turns since the last input before halting.
+::  Tool-using rounds per input. One final answer may follow without tools.
 ::
 ++  max-steps  24
 ::  +is-error: does a tool result body read as an error, by convention?
@@ -513,26 +513,32 @@
         ?.  (is-error body.i.reversed)  count
         $(reversed t.reversed, count +(count))
       ==
-::  +steps-since-input: assistant turns since the last admitted input
-::  (a %user item; tool results do not count as input)
+::  +steps-since-input: model answers recorded in .log (newest first) since
+::  the last admitted input. It reads the log, not the context, because a
+::  checkpoint replaces earlier answers in the context with a summary.
 ::
 ++  steps-since-input
-  |=  items=(list item:h)
+  |=  log=(list event:h)
   ^-  @ud
-  =/  reversed  (flop items)
   =|  count=@ud
   |-  ^-  @ud
-      ?~  reversed  count
-      ?:  ?=(%user -.i.reversed)  count
-      ?:  ?=(%assistant -.i.reversed)  $(reversed t.reversed, count +(count))
-      $(reversed t.reversed)
-::  +decide: what happens next; ~ means idle.
+      ?~  log  count
+      ?:  ?=(?(%input-received %input-admitted) -.i.log)  count
+      $(log t.log, count ?:(?=(%llm-completed -.i.log) +(count) count))
+::  +last-step: whether a request of .kind is a turn's last step, which may
+::  not call tools
+::
+++  last-step
+  |=  [kind=request-kind:h log=(list event:h)]
+  ^-  ?
+  &(=(%turn kind) =(max-steps (steps-since-input log)))
+::  +decide: what happens next; ~ means idle. .since is +steps-since-input.
 ::  The caller supplies a pure budget estimate. It is lazy so idle sessions
 ::  and outstanding tool work need not build a provider request just to decide
 ::  that nothing can run. A different encoding can supply a different estimate.
 ::
 ++  decide
-  |=  [=view:h budget=$-(~ @ud)]
+  |=  [=view:h since=@ud budget=$-(~ @ud)]
   ^-  (unit step:h)
   ?^  cancelled.view  ~
   ?^  pending.view  ~
@@ -563,8 +569,7 @@
         ' tool calls in a row failed. stopping so you can rethink or '
         'ask for help — send a new message to continue.'
     ==
-  =/  since  (steps-since-input items.view)
-  ?:  (gte since max-steps)
+  ?:  (gth since max-steps)
     :-  ~
     :-  %halt
     %+  rap  3

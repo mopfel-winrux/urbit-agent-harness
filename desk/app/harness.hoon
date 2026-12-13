@@ -834,28 +834,7 @@
         [cards this]
       ::
           [%codex-release *]
-        =/  dest=path  (snip t.wire)
-        ?~  dest  (on-arvo:def wire sign)
-        =/  at  (slav %da (rear `path`wire))
-        ::  Before the deadline Iris can disarm the timer. From the deadline
-        ::  onward only Behn dispatches, even if a late reply arrives first.
-        ?.  ?=(?([%behn %wake *] [%iris %http-response *]) sign)  (on-arvo:def wire sign)
-        ?:  &(?=([%iris %http-response *] sign) |((gte now.bowl at) ?=(%progress -.client-response.sign)))
-          `this
-        =/  [cleanup=card url=@t]
-          ?:  ?=([%behn %wake *] sign)
-            [`card`[%pass wire %arvo %i %cancel-request ~] device-models:auth]
-          [`card`[%pass wire %arvo %b %rest at] (catalog-for-release:auth client-response.sign)]
-        =.  codex-catalog  `[(add now.bowl ~h6) url]
-        ?:  ?&  ?=([%model-context %openai-device @ ~] dest)
-                !=((slav %uv i.t.t.dest) (identity:model-context provider-keys 'openai-device'))
-            ==
-          [~[cleanup] this]
-        ?:  ?&  ?=([%models @ ~] dest)
-                !(~(has by model-requests) (slav %ud i.t.dest))
-            ==
-          [~[cleanup] this]
-        [~[cleanup (codex-card:hc dest url)] this]
+        release-response
       ::
           [?(%models %model-context) %codex-catalog @ *]
         ?.  ?=([%iris %http-response *] sign)  (on-arvo:def wire sign)
@@ -900,6 +879,33 @@
         [cards this]
       ::
       ==
+    ++  release-response
+      ^-  (quip card _this)
+      ?>  ?=([%codex-release @ *] wire)
+      =/  dest=path  (snip `path`t.wire)
+      ?~  dest  (on-arvo:def wire sign)
+      =/  at  (slav %da (rear `path`wire))
+      ::  Before the deadline Iris can disarm the timer. From the deadline
+      ::  onward only Behn dispatches, even if a late reply arrives first.
+      ?.  ?=(?([%behn %wake *] [%iris %http-response *]) sign)  (on-arvo:def wire sign)
+      ?:  ?&  ?=([%iris %http-response *] sign)
+              |((gte now.bowl at) ?=(%progress -.client-response.sign))
+          ==
+        `this
+      =/  [cleanup=card url=@t]
+        ?:  ?=([%behn %wake *] sign)
+          [`card`[%pass wire %arvo %i %cancel-request ~] device-models:auth]
+        [`card`[%pass wire %arvo %b %rest at] (catalog-for-release:auth client-response.sign)]
+      =.  codex-catalog  `[(add now.bowl ~h6) url]
+      ?:  ?&  ?=([%model-context %openai-device @ ~] dest)
+              !=((slav %uv i.t.t.dest) (identity:model-context provider-keys 'openai-device'))
+          ==
+        [~[cleanup] this]
+      ?:  ?&  ?=([%models @ ~] dest)
+              !(~(has by model-requests) (slav %ud i.t.dest))
+          ==
+        [~[cleanup] this]
+      [~[cleanup (codex-card:hc dest url)] this]
     ++  deadline
       ?+  wire  (on-arvo:def wire sign)
       ::  Bounded summary lifetime; request identity makes a late wake harmless.
@@ -2748,7 +2754,7 @@
   =/  request  (request:memory-capture knowledge plan)
   ?:  (gth (estimate:hp request %memory ~) (input-budget:context max-context.config))
     (memory-finished | 'Memory evidence exceeds the summary model input budget.' [0 0])
-  [~[(llm-card sid.job id %memory request (sham plan))] state]
+  [~[(llm-card sid.job id %memory request (sham plan) |)] state]
 ++  memory-finished
   |=  [retry=? status=@t usage=usage:h]
   ^-  (quip card _state)
@@ -4988,7 +4994,7 @@
       [cards session skills staged search-requests knowledge]
     ?-  -.u.decision
         %tools
-      =/  batch  (roll calls.u.decision (execute-tool view))
+      =/  batch  (roll calls.u.decision (execute-tool view (steps-since-input:hl log.session)))
       =.  skills  skills.batch
       =.  staged  staged.batch
       =.  search-requests  search-requests.batch
@@ -5016,7 +5022,7 @@
   ::  identity and return cards; their results enter through another event.
   ::
   ++  execute-tool
-    |=  =view:h
+    |=  [=view:h since=@ud]
     |:  [ call=*tool-call:h
           batch=[ events=*(list event:h)
                   cards=*(list card)
@@ -5028,6 +5034,8 @@
         ]
     ^+  batch
     |^
+      ?:  (gth since max-steps:hl)
+        (complete 'rejected: this turn reached its step limit, so the call was not run')
       ?.  (call-granted:ht call tools.config.view)
         (complete 'rejected: tool is not granted for this session')
       ?:  =('memory' name.call)  memory-tool
@@ -5225,6 +5233,7 @@
         %compaction
         visible
         `(request-data:memory-capture knowledge u.capture)
+        |
       ==
     ?:  %+  gth
           (div (add 3 (met 3 (en:json:html payload))) 4)
@@ -5234,7 +5243,7 @@
     ?~  capture  (~(del by compactions.maintenance.knowledge) sid)
     (~(put by compactions.maintenance.knowledge) sid u.capture)
   :_  [session knowledge]
-  :+  (llm-card sid req %compaction request checkpoint)
+  :+  (llm-card sid req %compaction request checkpoint |)
     :*  %pass  `wire`[%compact-timeout `@ta`sid (scot %ud req) (scot %uv checkpoint) ~]
         %arvo  %b  %wait  (add now.bowl ~m3)
     ==
@@ -5283,7 +5292,8 @@
   =.  next-req.session  +(req)
   =^  recorded  session
     (record-all sid session ~[[%llm-requested req kind] [%llm-routed req config.view]])
-  [(snoc recorded (llm-card sid req kind view (sham log.session))) session]
+  =/  last  (last-step:hl kind log.session)
+  [(snoc recorded (llm-card sid req kind view (sham log.session) last)) session]
 ++  next-fallback
   |=  [sid=session-id:h view=view:h kind=request-kind:h config=config:h]
   ^-  (unit config:h)
@@ -5331,7 +5341,8 @@
     :*  %pass  `wire`[%compact-timeout `@ta`sid (scot %ud request-id) (scot %uv checkpoint) ~]
         %arvo  %b  %wait  (add now.bowl ~m3)
     ==
-  `[(snoc cards (llm-card sid request-id kind candidate checkpoint)) session]
+  =/  last  (last-step:hl kind log.session)
+  `[(snoc cards (llm-card sid request-id kind candidate checkpoint last)) session]
 ++  provider-key
   |=  provider=@t
   ^-  @t
@@ -5430,7 +5441,8 @@
   =?  headers  =('anthropic-device' credential)
     [['anthropic-beta' 'oauth-2025-04-20'] headers]
   =?  headers  !=('' key)
-    [?:(=('anthropic' credential) ['x-api-key' key] ['authorization' (cat 3 'Bearer ' key)]) headers]
+    ?:  =('anthropic' credential)  [['x-api-key' key] headers]
+    [['authorization' (cat 3 'Bearer ' key)] headers]
   =/  account  (provider-key 'openai-account')
   =?  headers  &(!=('' account) =('openai-device' credential) (device-route:auth url))
     [['chatgpt-account-id' account] headers]
@@ -5440,7 +5452,7 @@
   ==
 ::
 ++  llm-card
-  |=  [sid=session-id:h req=@ud kind=request-kind:h =view:h checkpoint=@uvH]
+  |=  [sid=session-id:h req=@ud kind=request-kind:h =view:h checkpoint=@uvH last=?]
   ^-  card
   =.  view
     %:  identify:hp
@@ -5452,7 +5464,7 @@
     =/  evidence=(unit @t)
       ?.  &(?=(^ capture) =(%compaction kind) =(req id.u.capture))  ~
       `(request-data:memory-capture knowledge u.capture)
-    (payload-with-capture:hp view kind (skills-visible sid skills) evidence)
+    (payload-with-capture:hp view kind (skills-visible sid skills) evidence last)
   =/  body=@t  (en:json:html payload)
   =/  runner  (route:runner-lib url.config.view)
   ?^  runner
@@ -5510,47 +5522,32 @@
     =/  capture  (~(get by compactions.maintenance.knowledge) sid)
     =?  knowledge
       &(?=(%checkpoint-completed -.event) ?=(^ capture) =(req id.u.capture))
-      ?>  ?=(%finished -.response)
-      =/  parsed  (digest:hp url.request-config q.data:(need full-file.response))
-      ?>  ?=(%& -.parsed)
-      ?>  ?=(%assistant -.it.p.parsed)
-      =/  output  (compact-output:memory-capture body.it.p.parsed)
-      ?~  memories.output  knowledge
-      =/  result  (accept:memory-capture knowledge u.capture u.memories.output)
-      ?:  ?=(%| -.result)  knowledge
-      p.result
+      (accept-memories u.capture)
     =?  compactions.maintenance.knowledge  =(%compaction kind)
       (~(del by compactions.maintenance.knowledge) sid)
-    ::  No failover after user-visible output, explicit cancellation, or a
-    ::  semantic completion. Each attempt gets a fresh fenced request ID.
-    ::  A request too large for one model is compacted, not moved to another.
+    ::  A direct provider failure can be retried only before visible output.
+    =/  retry=?
+      ?&  ?=(%llm-failed -.event)
+          !=(refused:hp err.event)
+          ?=(~ (route:runner-lib url.request-config))
+          !?=(%cancel -.response)
+          |(?=(~ streamed) =(0 sent.u.streamed))
+      ==
+    =/  size  &(?=(%llm-failed -.event) (oversized:failure err.event))
     =/  fallback
-      ?.  ?&  ?=(%llm-failed -.event)
-              !=(refused:hp err.event)
-              !(oversized:failure err.event)
-              ?=(~ (route:runner-lib url.request-config))
-              !?=(%cancel -.response)
-              |(?=(~ streamed) =(0 sent.u.streamed))
-          ==
-        ~
+      ?.  &(retry !size)  ~
       (try-fallback sid session req kind)
     ?^  fallback
       [cards.u.fallback state(sessions (~(put by sessions) sid session.u.fallback))]
-    =/  recover=?
-      ?&  =(%turn kind)
-          ?=(%llm-failed -.event)
-          (oversized:failure err.event)
-          ?=(~ (route:runner-lib url.request-config))
-          |(?=(~ streamed) =(0 sent.u.streamed))
-      ==
+    =/  recover  &(retry size =(%turn kind))
     ::  A size rejection that ends the turn is marked, so the next admission
     ::  leaves that turn out instead of sending it again.
-    =?  event  &(?=(%llm-failed -.event) =(%turn kind) !recover (oversized:failure err.event))
+    =?  event  &(?=(%llm-failed -.event) =(%turn kind) !recover size)
       [%llm-failed req (overflow:hl err.event)]
     ::  A typed /compact has no failed input to leave out; its plan names it.
     =?  event  &(?=(%llm-failed -.event) =(%compaction kind))
       =/  marked
-        ?&  (oversized:failure err.event)
+        ?&  size
             !&(?=(^ compaction.view) ?=(^ command.u.compaction.view))
         ==
       [%compaction-failed req ?.(marked err.event (overflow:hl err.event)) [0 0]]
@@ -5567,6 +5564,18 @@
     =.  knowledge  knowledge.compacted
     =^  driven  state  (drive-put sid session)
     [:(weld recorded cards.compacted driven) state]
+  ++  accept-memories
+    |=  plan=pending:memory-types
+    ^+  knowledge
+    ?>  ?=(%finished -.response)
+    =/  parsed  (digest:hp url.request-config q.data:(need full-file.response))
+    ?>  ?=(%& -.parsed)
+    ?>  ?=(%assistant -.it.p.parsed)
+    =/  output  (compact-output:memory-capture body.it.p.parsed)
+    ?~  memories.output  knowledge
+    =/  result  (accept:memory-capture knowledge plan u.memories.output)
+    ?:  ?=(%| -.result)  knowledge
+    p.result
   ::  Only newly decoded text is sent to the waiting client. Keep the
   ::  complete response bytes until Iris supplies a terminal response.
   ::

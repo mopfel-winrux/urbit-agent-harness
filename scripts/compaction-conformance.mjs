@@ -31,6 +31,14 @@ const server = createServer(async (req, res) => {
   const compact = body.messages?.[0]?.content?.startsWith('Produce a concise historical checkpoint')
   if (body.messages?.[0]?.content?.startsWith('Extract reusable shared knowledge')) return respond(res, '[]')
   requests.push({ body, compact })
+  if (!compact && mode === 'rounds') {
+    if (body.tool_choice === 'none') return respond(res, 'FINAL_ANSWER')
+    const call = { id: `clock-${requests.length}`, type: 'function', function: { name: 'current_time', arguments: '{}' } }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ choices: [{ finish_reason: 'tool_calls',
+      message: { role: 'assistant', content: '', tool_calls: [call] } }] }))
+    return
+  }
   if (!compact && mode === 'oversized') {
     mode = 'ok'
     res.writeHead(400, { 'content-type': 'application/json' })
@@ -151,6 +159,18 @@ try {
   assert.equal(followUp.at(-1).content.trimEnd(), 'Short follow-up')
   assert.ok(!followUp.some((m) => m.content?.includes('TOO_LARGE_ON_ITS_OWN')))
   assert.ok((await snapshot(loneSid)).entries.some((e) => e.body?.trimEnd() === 'TOO_LARGE_ON_ITS_OWN'))
+
+  // At the tool limit, the model gets one chance to finish with its results.
+  const roundsSid = await make('tool-limit')
+  const startRounds = requests.length
+  mode = 'rounds'
+  assert.equal((await prompt(roundsSid, 'Read the clock repeatedly.')).stopReason, 'end_turn')
+  const turns = requests.slice(startRounds).filter((r) => !r.compact)
+  assert.equal(turns.length, 25)
+  assert.equal(turns.at(-1).body.tool_choice, 'none')
+  assert.match(turns.at(-1).body.messages.at(-1).content, /step limit/)
+  assert.equal((await snapshot(roundsSid)).entries.at(-1).body, 'FINAL_ANSWER')
+  mode = 'ok'
 
   // Summary failures preserve context, halt without retry, and permit recovery.
   for (const failure of ['empty', 'broken', 'length', 'expand', 'auth']) {
@@ -341,7 +361,9 @@ try {
     'concurrent input survives manual acknowledgement', 'automatic compaction resumes input',
     'model-relative compaction after a model switch', 'selected shared facts survive compaction verbatim',
     'independent Grubbery checkpoint replay', 'provider switch keeps the dispatched codec',
-    'irreducible request blocked before dispatch',
+    'irreducible request blocked before dispatch', 'plain and fenced summaries',
+    'size rejection retries a smaller request', 'single oversized input stays in history',
+    'final answer after 24 tool rounds',
   ] }, null, 2))
 } finally {
   for (const { res } of held) res.destroy()

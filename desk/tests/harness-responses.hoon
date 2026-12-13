@@ -64,7 +64,7 @@
       (expect-eq !>('function_call_output') !>((string:j (snag 3 p.input) 'type')))
       (expect-eq !>('call_fixture') !>((string:j (snag 3 p.input) 'call_id')))
       (expect-eq !>(3) !>((lent (transcript:hl log))))
-      (expect-eq !>(`(unit step:h)`[~ [%turn ~]]) !>((decide:hl v |=(~ 1))))
+      (expect-eq !>(`(unit step:h)`[~ [%turn ~]]) !>((decide:hl v 0 |=(~ 1))))
   ==
 ++  test-reasoning-is-not-visible-or-replayed-to-another-route
   =/  v  (play:hl log)
@@ -140,9 +140,10 @@
   |=  details=@t
   ^-  @t
   %+  rap  3
-  :~  'data: {"type":"response.output_item.done","item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Partial"}]}}\0a\0a'
-      'data: {"type":"response.incomplete","response":{'  details
-      '"usage":{"input_tokens":10,"output_tokens":20}}}\0a\0a'
+  :~
+    'data: {"type":"response.output_item.done","item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Partial"}]}}\0a\0a'
+    'data: {"type":"response.incomplete","response":{'  details
+    '"usage":{"input_tokens":10,"output_tokens":20}}}\0a\0a'
   ==
 ++  cut-off
   (parse-responses-sse:hp (incomplete ''))
@@ -177,8 +178,9 @@
   =/  stream  'data: {"choices":[{"delta":{"refusal":"Declined"},"finish_reason":"stop"}]}\0a\0a'
   =/  responses
     %+  rap  3
-    :~  'data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"refusal"}]}}\0a\0a'
-        'data: {"type":"response.completed","response":{}}\0a\0a'
+    :~
+      'data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"refusal"}]}}\0a\0a'
+      'data: {"type":"response.completed","response":{}}\0a\0a'
     ==
   =/  expected  `_cut-off`[%| refused:hp]
   ;:  weld

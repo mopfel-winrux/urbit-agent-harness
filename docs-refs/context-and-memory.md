@@ -91,8 +91,21 @@ catalog lookup. Reloading the agent refreshes configured provider catalogs and
 updates saved defaults, peer and summary models, and existing conversations.
 Unavailable metadata preserves saved limits, and a new model with no reported
 capacity uses 800,000 tokens. A capacity update does not retry failed work or
-change an in-flight request's frozen route. The Codex subscription catalog
-requires a concrete `client_version` in its URL.
+change an in-flight request's frozen route.
+
+For ChatGPT sign-in and model discovery, the ship looks up the latest stable
+`@openai/codex` version on the public npm registry. The lookup sends no
+credentials. Only a numeric `major.minor.patch` value can become the
+`client_version` on the fixed ChatGPT catalog URL. Model selection and capacity
+refresh share the result for six hours in memory. A three-second timeout or
+invalid release response selects the built-in version. If ChatGPT rejects a
+discovered version, the ship tries the built-in version once.
+
+Anthropic turns, including Anthropic models on OpenRouter, mark the system
+instructions and reusable history for ephemeral prompt caching. Recalled
+memory goes directly before the latest user input. Summary and memory jobs
+send no cache markers. After 24 tool rounds, the model gets one request to
+answer with tools disabled. Compaction preserves the round count.
 
 Catalog capacities persist per authenticated provider route and include models
 in fallback chains. Failover checks each candidate against its own reported
@@ -119,6 +132,16 @@ budget target selects the prefix, which must fit the summary request's budget.
 On already-short history, explicit compaction selects the older exchanges
 together. An indivisible oversized tool batch fails locally; there is no
 automatic large-artifact projection to make it fit.
+
+If a provider rejects the context size before streaming an answer, Harness
+tries automatic compaction. A retry on the same route requires a smaller
+encoded request. When an oversized turn cannot fit, the next input replaces
+that turn in model context with a short note. The original stays in the
+transcript. Rate limits and explicit model refusals do not trigger compaction.
+
+A checkpoint can contain a plain summary or a JSON object with a summary and
+optional memory proposals. The parser accepts Markdown fences. Proposals
+still require valid evidence before they enter shared memory.
 
 `checkpoint-completed` records the replacement and reported usage. The reducer
 checks outstanding identity and the frozen source digest before replacing the
@@ -258,7 +281,8 @@ model recall grants, and test rename/delete/recreation.
 It also verifies generic hand indexing and prevents a hand conversation's
 `corpus` grant from exposing owner conversation evidence.
 `scripts/compaction-conformance.mjs` covers frozen spans, cancellation, failures,
-model-window changes, concurrent input and independent Grubbery replay.
+model-window changes, provider size rejections, the tool limit, concurrent
+input and independent Grubbery replay.
 Both temporarily select local summary overrides and restore the saved values;
 run them alone on a development ship, never concurrently with each other.
 Neither requires a paid provider request.

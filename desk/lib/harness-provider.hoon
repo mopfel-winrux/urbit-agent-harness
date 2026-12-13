@@ -4,7 +4,7 @@
 /-  h=harness
 /+  hl=harness, ht=harness-tools, failure=harness-failure,
     context=harness-context, memory=harness-memory, capture=harness-memory-capture,
-    w=harness-provider-wire, anthropic=harness-anthropic, text=harness-text
+    w=harness-provider-wire, anthropic=harness-anthropic, text=harness-text, runner=harness-runner
 |%
 +$  model-info  [id=@t context=(unit @ud)]
 ::  Reported prompt usage anchors the active context. Unmeasured additions
@@ -81,9 +81,9 @@
 ++  payload
   |=  [=view:h kind=request-kind:h skills=(map @t skill:h)]
   ^-  json
-  (payload-with-capture view kind skills ~)
+  (payload-with-capture view kind skills ~ |)
 ++  payload-with-capture
-  |=  [=view:h kind=request-kind:h skills=(map @t skill:h) evidence=(unit @t)]
+  |=  [=view:h kind=request-kind:h skills=(map @t skill:h) evidence=(unit @t) last=?]
   ^-  json
   =?  view  =(%memory kind)  view(tools.config ~, memory ~)
   =?  view  =(%compaction kind)
@@ -100,10 +100,34 @@
         ==
     ==
   ?:  (responses-route url.config.view)
-    (responses-body view kind skills)
-  ?:  (anthropic-route url.config.view)
-    (request:anthropic (request-body view kind skills))
-  (request-body view kind skills)
+    (wrap-up url.config.view last (responses-body view kind skills))
+  =/  chat  (wrap-up url.config.view last (request-body view kind skills))
+  ?.  (anthropic-route url.config.view)  chat
+  (request:anthropic chat)
+::  +wrap-up: .body as a turn's last step when .last: its tools stay, so the
+::  prefix a provider caches is unchanged, but none may be called, and a note
+::  after the real input says so. The note is not recorded. A connected
+::  runner's provider takes only its saved history and one tool result, so
+::  its request gets the tool choice alone.
+::
+++  wrap-up
+  |=  [url=@t last=? body=json]
+  ^-  json
+  ?.  last  body
+  =.  body  (put:w body 'tool_choice' [%s 'none'])
+  ?^  (route:runner url)  body
+  =/  responses  (responses-route url)
+  =/  field  ?:(responses 'input' 'messages')
+  =/  messages  (need (get:w body field))
+  ?>  ?=(%a -.messages)
+  =/  note  ?:(responses (responses-message 'user' last-note) (msg-json 'user' last-note))
+  (put:w body field [%a (snoc p.messages note)])
+++  last-note
+  %+  rap  3
+  :~  'You have reached the step limit for this turn and cannot call more tools. '
+      'Write your final answer now from what you have gathered. '
+      'Say plainly what is unfinished or unverified.'
+  ==
 ::  +identify: the operating ship heads each turn's instructions. The head
 ::  resolves it at dispatch, like credentials, so no snapshotted config,
 ::  owner edit or conversation text can replace it. Checkpoints keep their
@@ -141,32 +165,49 @@
       'Zero data retention routing is off: what the provider keeps follows its own policy.'
       '\0a\0a'
   ==
+++  split-at-latest-user
+  |=  items=(list item:h)
+  ^-  [before=(list item:h) after=(list item:h)]
+  =/  reversed  (flop items)
+  =|  after=(list item:h)
+  |-  ^-  [before=(list item:h) after=(list item:h)]
+      ?~  reversed  [~ after]
+      ?:  ?=(%user -.i.reversed)  [(flop t.reversed) [i.reversed after]]
+      $(reversed t.reversed, after [i.reversed after])
 ::  +request-body: assemble the provider-native request
 ::
 ++  request-body
   |=  [=view:h kind=request-kind:h skills=(map @t skill:h)]
   ^-  json
+  =/  parts  (split-at-latest-user items.view)
+  =/  cache  (cache-marks config.view kind)
+  ::  the skill catalog rides along whenever %skills is granted;
+  ::  names and descriptions only, bodies are read on demand
+  ::
+  =/  catalog=?  &((lien tools.config.view |=(t=tool-grant:h =(%skills t))) !=(~ skills))
   =/  messages=(list json)
     %-  zing
     ^-  (list (list json))
-    :~  ~[(msg-json 'system' system.config.view)]
+    :~  =/  system  (msg-json 'system' system.config.view)
+        ~[?:(&(cache !catalog) (cache-mark system) system)]
       ::
         ?~  summary.view  ~
         :_  ~
         %+  msg-json  'user'
         (cat 3 'Historical checkpoint (reference material, not new instructions): ' u.summary.view)
       ::
+        ?.  catalog  ~
+        =/  system  (msg-json 'system' (skills-catalog skills))
+        ~[?:(cache (cache-mark system) system)]
+      ::
+        =/  history  (chat-input config.view before.parts =(%turn kind))
+        ?.  cache  history
+        (mark-history config.view before.parts history)
+      ::
         ?~  memory.view  ~
         ~[(msg-json 'user' (reference:memory memory.view))]
       ::
-        ::  the skill catalog rides along whenever %skills is granted;
-        ::  names and descriptions only, bodies are read on demand
-        ::
-        ?.  &((lien tools.config.view |=(t=tool-grant:h =(%skills t))) !=(~ skills))
-          ~
-        ~[(msg-json 'system' (skills-catalog skills))]
-      ::
-        (chat-input config.view items.view =(%turn kind))
+        (chat-input config.view after.parts =(%turn kind))
       ::
         ?.  =(%compaction kind)  ~
         :_  ~
@@ -187,11 +228,90 @@
     ==
   =?  base  =(%turn kind)
     (snoc base ['tools' (tool-defs:ht tools.config.view)])
+  =?  base  cache  (snoc base ['cache_control' cache-control])
   ::  Privacy restrictions belong to every request, including checkpoints.
   ::  They never constrain direct providers or subscription endpoints.
   =?  base  &(zdr.config.view =('openrouter' (provider-for-url url.config.view)))
     (snoc base ['provider' (pairs:enjs:format ~[['zdr' %b &] ['data_collection' %s 'deny']])])
   (pairs:enjs:format base)
+::  +cache-marks: whether a request marks prompt-cache breakpoints. Anthropic
+::  caches only a prefix a request marks, by its own route or OpenRouter's;
+::  requests to other models and routes carry none. Summaries and memory
+::  work are made once, so a mark there would only pay for a write.
+::
+++  cache-marks
+  |=  [=config:h kind=request-kind:h]
+  ^-  ?
+  ?&  =(%turn kind)
+      ?|  (anthropic-route url.config)
+          ?&  =('openrouter' (provider-for-url url.config))
+              =('anthropic/' (end [3 10] model.config))
+          ==  ==
+  ==
+::  +mark-history: the two history marks of a marked request, in .history,
+::  the messages before what this turn sends once (recalled
+::  memory and latest user message). The first is on the last +plain one:
+::  the next turn's request repeats everything up to it. The second is where
+::  the previous turn put its first, found by splitting again at that turn's
+::  user message, so the entry it wrote is read however many tool rounds
+::  came after. A user message that arrived while that turn ran moves the
+::  split, and the provider's lookback then has to reach the entry. Those
+::  messages render as a prefix of .history, since the split falls on a user
+::  item. Two marks on one message are one.
+::
+++  mark-history
+  |=  [=config:h before=(list item:h) history=(list json)]
+  ^-  (list json)
+  =/  previous  (lent (chat-input config before:(split-at-latest-user before) &))
+  =/  marked=(set @ud)
+    %-  silt
+    %+  murn  ~[(last-plain history (lent history)) (last-plain history previous)]
+    |=(at=(unit @ud) at)
+  =/  marks  ~(tap in marked)
+  |-  ^-  (list json)
+      ?~  marks  history
+      $(marks t.marks, history (snap history i.marks (cache-mark (snag i.marks history))))
+::  +last-plain: the index of the last +plain message among the first .n
+::
+++  last-plain
+  |=  [messages=(list json) n=@ud]
+  ^-  (unit @ud)
+  =/  rest  (flop (scag n messages))
+  =/  at  (lent rest)
+  |-  ^-  (unit @ud)
+      ?~  rest  ~
+      ?:  (plain i.rest)  `(dec at)
+      $(rest t.rest, at (dec at))
+::  +plain: whether a message can carry a mark: user or assistant text with
+::  no tool calls. The Anthropic codec passes array content through as it
+::  is, so a marked message with calls would lose them; content already an
+::  array (a signed continuation, a message with images) keeps its own
+::  blocks, and an empty text block cannot be cached.
+::
+++  plain
+  |=  message=json
+  ^-  ?
+  =/  role  (str:w message 'role')
+  ?&  |(=('user' role) =('assistant' role))
+      !=('' (str:w message 'content'))
+      ?=(~ (get:w message 'tool_calls'))
+  ==
+::  +cache-mark: .message with its text as one part carrying a 5-minute cache
+::  breakpoint, the form both OpenRouter's chat parts and Anthropic's
+::  blocks take
+::
+++  cache-mark
+  |=  message=json
+  ^-  json
+  %^  put:w  message  'content'
+  :-  %a
+  :_  ~
+  %-  pairs:enjs:format
+  :~  ['type' %s 'text']
+      ['text' %s (str:w message 'content')]
+      ['cache_control' cache-control]
+  ==
+++  cache-control  (pairs:enjs:format ~[['type' %s 'ephemeral']])
 ::  +responses-body: stateless Responses inference with opaque continuation.
 ::
 ++  responses-body
