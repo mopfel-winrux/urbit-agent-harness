@@ -73,6 +73,8 @@
   ==
 --
 %-  agent:dbug
+::  Release metadata is a short-lived cache outside the saved state.
+=|  codex-catalog=(unit [expires=@da url=@t])
 =|  state-0
 =*  state  -
 ^-  agent:gall
@@ -90,6 +92,7 @@
         |=  result=(quip card _this)
         ^-  (quip card _this)
         =*  updated  +.result
+        =.  codex-catalog  codex-catalog.updated
         =/  saved  !<(state-0 on-save:updated)
         =/  before-writes  writes.workspace
         =/  before-workspace  workspace
@@ -174,6 +177,7 @@
   ::
   ++  on-load
     |=  old-vase=vase
+    =.  codex-catalog  ~
     =/  new=state-0  (load:storage old-vase)
     =.  state  new(corpus-wake ~, schedule-wake ~)
     =.  wake.knowledge  ~
@@ -778,7 +782,7 @@
       ==
     ++  auth-response
       ?+  wire  request-response
-          [%hosted-auth @ @ ~]
+          [?(%hosted-auth %hosted-auth-catalog) @ @ ~]
         ?.  ?=([%iris %http-response *] sign)  (on-arvo:def wire sign)
         =/  out
           %:  receive:hosted-auth
@@ -786,6 +790,7 @@
             provider-keys
             i.t.wire
             (slav %ud i.t.t.wire)
+            =(%hosted-auth-catalog i.wire)
             client-response.sign
             now.bowl
           ==
@@ -817,6 +822,7 @@
         `this
       ==
     ++  request-response
+      ^-  (quip card _this)
       ?+  wire  deadline
           [%llm @ @ @ ~]
         =/  sid=session-id:h  i.t.wire
@@ -826,6 +832,42 @@
         =^  cards  state
           (handle-llm-response:hc sid req kind client-response.sign)
         [cards this]
+      ::
+          [%codex-release *]
+        =/  dest=path  (snip t.wire)
+        ?~  dest  (on-arvo:def wire sign)
+        =/  at  (slav %da (rear `path`wire))
+        ::  Before the deadline Iris can disarm the timer. From the deadline
+        ::  onward only Behn dispatches, even if a late reply arrives first.
+        ?.  ?=(?([%behn %wake *] [%iris %http-response *]) sign)  (on-arvo:def wire sign)
+        ?:  &(?=([%iris %http-response *] sign) |((gte now.bowl at) ?=(%progress -.client-response.sign)))
+          `this
+        =/  [cleanup=card url=@t]
+          ?:  ?=([%behn %wake *] sign)
+            [`card`[%pass wire %arvo %i %cancel-request ~] device-models:auth]
+          [`card`[%pass wire %arvo %b %rest at] (catalog-for-release:auth client-response.sign)]
+        =.  codex-catalog  `[(add now.bowl ~h6) url]
+        ?:  ?&  ?=([%model-context %openai-device @ ~] dest)
+                !=((slav %uv i.t.t.dest) (identity:model-context provider-keys 'openai-device'))
+            ==
+          [~[cleanup] this]
+        ?:  ?&  ?=([%models @ ~] dest)
+                !(~(has by model-requests) (slav %ud i.t.dest))
+            ==
+          [~[cleanup] this]
+        [~[cleanup (codex-card:hc dest url)] this]
+      ::
+          [?(%models %model-context) %codex-catalog @ *]
+        ?.  ?=([%iris %http-response *] sign)  (on-arvo:def wire sign)
+        =/  dest=path  [i.wire t.t.t.wire]
+        =/  same  =((slav %uv i.t.t.wire) (identity:oauth provider-keys 'openai'))
+        ?:  &(!same !?=(%progress -.client-response.sign))
+          request-response(wire dest, sign [%iris %http-response %cancel ~])
+        ?:  ?&  ?=(%finished -.client-response.sign)
+                !=(200 status-code.response-header.client-response.sign)
+            ==
+          [~[(model-list-card:hc dest 'openai-device' device-models:auth)] this]
+        request-response(wire dest)
       ::
           [%models @ ~]
         =/  req=@ud  (slav %ud i.t.wire)
@@ -2989,7 +3031,7 @@
   =.  provider-keys  keys.renewal
   =/  cards  cards.renewal
   =?  cards  changed
-    (weld cards (request:model-context provider-keys (cat 3 provider '-device')))
+    (weld cards (context-request (cat 3 provider '-device')))
   =/  failed  failed.renewal
   ::  Renewal failures return through the same request identities as HTTP
   ::  responses. Ignore requests that have already finished or been replaced.
@@ -2998,6 +3040,7 @@
   ^-  (quip card _state)
   ?~  failed  [cards state]
   =/  =wire  wire.i.failed
+  =?  wire  ?=([%models %codex-catalog @ *] wire)  [%models t.t.t.wire]
   =/  message=@t  error.i.failed
   ?:  ?=([%models @ ~] wire)
     =/  request-id  (slav %ud i.t.wire)
@@ -3939,11 +3982,20 @@
   =/  url  (acp-param-string:wire-codec params 'url')
   ?.  &(?=(^ provider) ?=(^ url))
     (acp-fail rpc '-32602' 'Expected provider and url')
+  =/  credential=@t
+    ?:  &(=('xai' u.provider) =(xai-models:auth u.url))  'xai-device'
+    ?:  &(=('openai' u.provider) =(catalog-url:auth u.url))  'openai-device'
+    u.provider
+  ::  The picker selects a route. Only the ship chooses where to send its credential.
+  =/  endpoint  (endpoint:model-context credential)
+  ?~  endpoint  (acp-fail rpc '-32602' 'Unknown catalog provider')
+  ?.  |(=(u.endpoint u.url) &(=('openai-device' credential) =(catalog-url:auth u.url)))
+    (acp-fail rpc '-32602' 'Invalid catalog route')
   =/  request=@ud  next-model-request
   =.  next-model-request  +(next-model-request)
   =.  model-requests
     (~(put by model-requests) request [connection request-id])
-  [~[(model-list-card request u.provider u.url)] state]
+  [(model-list-cards /models/(scot %ud request) credential u.endpoint) state]
 ::
 ++  acp-session-rename
   |=  rpc=acp-request
@@ -5282,7 +5334,7 @@
   ^-  (list card)
   %-  zing
   %+  turn  ~(tap in (silt (credentials:model-context config)))
-  |=(credential=@t (request:model-context provider-keys credential))
+  |=(credential=@t (context-request credential))
 ::
 ++  refresh-model-contexts
   ^-  (list card)
@@ -5301,7 +5353,7 @@
   =/  credentials  (silt slots)
   %-  zing
   %+  turn  ~(tap in credentials)
-  |=(credential=@t (request:model-context provider-keys credential))
+  |=(credential=@t (context-request credential))
 ::
 ++  handle-model-context
   |=  [credential=@t identity=@uvH response=client-response:iris]
@@ -5332,27 +5384,50 @@
       =.  sessions  (~(put by sessions) sid session)
       $(remaining t.remaining, cards (weld cards recorded))
 ::
-++  model-list-card
-  |=  [req=@ud provider=@t url=@t]
+++  context-request
+  |=  credential=@t
+  ^-  (list card)
+  =/  url  (endpoint:model-context credential)
+  ?~  url  ~
+  ?:  =('' (key:auth provider-keys credential))  ~
+  =/  =wire
+    /model-context/[credential]/(scot %uv (identity:model-context provider-keys credential))
+  (model-list-cards wire credential u.url)
+::
+++  model-list-cards
+  |=  [=wire credential=@t url=@t]
+  ^-  (list card)
+  ?.  &(=('openai-device' credential) (device-catalog:auth url))
+    ~[(model-list-card wire credential url)]
+  ?:  &(?=(^ codex-catalog) (lth now.bowl expires.u.codex-catalog))
+    ~[(codex-card wire url.u.codex-catalog)]
+  (codex-release-cards:auth [%codex-release wire] now.bowl)
+::
+++  codex-card
+  |=  [=wire url=@t]
   ^-  card
-  =/  credential=@t
-    ?:  (xai-route:auth url)  'xai-device'
-    ?.  =('openai' provider)  provider
-    ?:  (device-route:auth url)  'openai-device'
-    'openai'
+  ?>  ?=(^ wire)
+  =?  wire  !=(device-models:auth url)
+    [i.wire %codex-catalog (scot %uv (identity:oauth provider-keys 'openai')) t.wire]
+  (model-list-card wire 'openai-device' url)
+::
+++  model-list-card
+  |=  [=wire credential=@t url=@t]
+  ^-  card
   =/  key  (provider-key credential)
   =/  headers=header-list:http  ~[['accept' 'application/json']]
-  =?  headers  |(=('anthropic' provider) =('anthropic-device' provider))
+  =?  headers  |(=('anthropic' credential) =('anthropic-device' credential))
     [['anthropic-version' '2023-06-01'] headers]
-  =?  headers  =('anthropic-device' provider)
+  =?  headers  =('anthropic-device' credential)
     [['anthropic-beta' 'oauth-2025-04-20'] headers]
   =?  headers  !=('' key)
-    [?:(=('anthropic' provider) ['x-api-key' key] ['authorization' (cat 3 'Bearer ' key)]) headers]
+    [?:(=('anthropic' credential) ['x-api-key' key] ['authorization' (cat 3 'Bearer ' key)]) headers]
   =/  account  (provider-key 'openai-account')
-  =?  headers  &(!=('' account) =('openai' provider) (device-route:auth url))
+  =?  headers  &(!=('' account) =('openai-device' credential) (device-route:auth url))
     [['chatgpt-account-id' account] headers]
-  :*  %pass  `wire`[%models (scot %ud req) ~]
-      %arvo  %i  %request  [%'GET' url headers ~]  *outbound-config:iris
+  :*  %pass  wire
+      %arvo  %i  %request  [%'GET' url headers ~]
+      [0 3]
   ==
 ::
 ++  llm-card
