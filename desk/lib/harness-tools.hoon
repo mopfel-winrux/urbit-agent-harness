@@ -270,6 +270,7 @@
     %'schedule_once'  `%cron
     %'reminder_add'  `%cron
     %'cron_list'  `%cron
+    %'cron_pause'  `%cron
     %'cron_remove'  `%cron
     %'cron_update'  `%cron
     %'cron_delete'  `%cron
@@ -567,18 +568,22 @@
         'Read schedules before changing or retrying them. Lists your schedules in this authorized conversation; owner administration can see all schedules. Includes prompt, timing, revision, lastInput, execution and delivery. A new chat message does not retry a scheduled run.'
       ~
       %^  fun-json
+        'cron_pause'
+        'Pause this schedule and keep its remaining runs and history. Use cron_update to resume.'
+      ~[['id' 'Schedule ID returned by cron_list']]
+      %^  fun-json
         'cron_remove'
         'Cancel a recurring schedule in this conversation. Does not retract already dispatched effects.'
       ~[['id' 'Schedule ID returned by cron_add or cron_list']]
       %-  fun
       :*  'cron_update'
-          'Edit an authorized schedule after its work settles. Read cron_list first. args replaces future timing and content: recurring {schedule,timezone:"UTC",prompt,runs} (runs is a string, 1..100); one-shot {at,prompt}; reminder {at,destination,text}. at requires an explicit timezone offset. Keeps the destination, model configuration, tool grants and history; does not retry a failed run.'
+          'Edit an authorized schedule after its work settles. Read cron_list first. Use args {"enabled":true} to resume a paused or cancelled schedule at the next future run. Otherwise args replaces future timing and content: recurring {schedule,timezone:"UTC",prompt,runs} (runs is a string, 1..100); one-shot {at,prompt}; reminder {at,destination,text}. at requires an explicit timezone offset. Keeps the destination, model configuration, tool grants and history; does not retry a failed run.'
           :~  ['id' (argument 'string' 'Schedule ID')]
               ['revision' (argument 'string' 'Exact revision from cron_list')]
               :*  'args'
                   %+  argument
                     'object'
-                  'Complete future timing and content for the existing schedule kind'
+                  'Full timing and content, or {"enabled":true} to resume'
               ==
           ==
           ~['id' 'revision' 'args']

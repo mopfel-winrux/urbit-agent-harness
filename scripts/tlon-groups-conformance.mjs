@@ -61,7 +61,11 @@ async function invoke(action, parameters = {}, expected = 'accepted') {
   await client.call('session/prompt', { sessionId, prompt: [{ type: 'text', text: `${calls}: ${action}` }] })
   if (errors.length) throw new AggregateError(errors)
   assert.ok(result, `missing ${action} receipt`)
-  if (expected === 'error') assert.match(result, /^error: invalid Tlon action/)
+  if (expected === 'error') {
+    if (action === 'create_group') assert.match(result, /^error: this ship already has a group named /)
+    else if (parameters.group === foreign) assert.match(result, /^error: permission_denied /)
+    else assert.ok(result.startsWith(`error: invalid arguments or unavailable native state for action "${action}"`), result)
+  }
   else if (expected === 'read') { const parsed = JSON.parse(result); console.log(`PASS ${action}`); return parsed }
   else assert.match(result, /^accepted:/)
   console.log(`PASS ${action}${expected === 'error' ? ' rejected safely' : ''}`)

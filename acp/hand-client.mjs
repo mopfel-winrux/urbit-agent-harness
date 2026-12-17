@@ -28,6 +28,8 @@ export class HandClient {
   schedule(binding, { id, actor, kind = 'prompt', ...args }) {
     return this.client.call('harness/cron/add', { id, binding, actor, kind, args })
   }
+  pauseSchedule(id) { return this.client.call('harness/cron/pause', { id }) }
+  resumeSchedule(id, revision) { return this.client.call('harness/cron/edit', { id, revision, args: { enabled: true } }) }
   cancelSchedule(id) { return this.client.call('harness/cron/cancel', { id }) }
   clearSchedule(id) { return this.client.call('harness/cron/clear', { id }) }
   publications(after = null, limit = 1) { return this.action('publications', { hand: this.hand, after, limit }) }

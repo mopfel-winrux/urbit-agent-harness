@@ -121,20 +121,59 @@
       ['text' %s (clip-text text.message 800)]
       ['text_truncated' %b |(clipped.message (gth (met 3 text.message) 800))]
   ==
+++  search-note
+  |=  [page=page parent=(unit message) needle=@t club=?]
+  ^-  (unit @t)
+  ?:  =('' needle)  ~
+  =/  parent-hit=?  ?~(parent | (matches needle u.parent))
+  =/  read-cmd=@t  ?:(club 'club_history' 'history')
+  ?^  messages.page
+    :-  ~
+    %+  rap  3
+    :~  'Check the hit author. Use '
+        ?:(club 'club_history without query' 'history_around')
+        ' for nearby messages or '  read-cmd
+        ' with parent set to the root message_id for replies.'
+    ==
+  :-  ~
+  %+  rap  3
+  :~  ?:  parent-hit
+        'The thread parent matched, but no replies matched on this page. '
+      ?^  before.page  'No matching rows on this page. '
+      'No matching rows on this page and no older rows remain. '
+      ?~  before.page  ''
+      'Follow next_cursor for older rows. '
+      'Try '  read-cmd
+      ?:  parent-hit  ' with parent and no query to read replies directly.'
+      ' without query to read recent messages.'
+  ==
 ++  encode
   |=  [scope=@uv page=page parent=(unit message) needle=@t]
+  ^-  json
+  (encode-with scope page parent needle |)
+++  encode-club
+  |=  [scope=@uv page=page parent=(unit message) needle=@t]
+  ^-  json
+  (encode-with scope page parent needle &)
+++  encode-with
+  |=  [scope=@uv page=page parent=(unit message) needle=@t club=?]
   ^-  json
   =;  result=json
     ?>  (lte (met 3 (en:json:html result)) 23.000)
     result
+  =/  note=(unit @t)  (search-note page parent needle club)
   %-  pairs:enjs:format
-  :~  ['messages' %a (turn messages.page message-json)]
-      ['parent' ?~(parent ~ (message-json u.parent))]
-      ['parent_matches' %b ?~(parent | (matches needle u.parent))]
-      ['next_cursor' ?~(before.page ~ [%s (cursor scope u.before.page)])]
-      ['has_more' %b ?=(^ before.page)]
-      ['scanned' (numb:enjs:format scanned.page)]
-      ['scan_limit' (numb:enjs:format ?:(=('' needle) 20 64))]
-      ['text_limit_bytes' %n '800']
-  ==
+  %+  weld
+    ^-  (list [@t json])
+    :~  ['messages' %a (turn messages.page message-json)]
+        ['parent' ?~(parent ~ (message-json u.parent))]
+        ['parent_matches' %b ?~(parent | (matches needle u.parent))]
+        ['next_cursor' ?~(before.page ~ [%s (cursor scope u.before.page)])]
+        ['has_more' %b ?=(^ before.page)]
+        ['scanned' (numb:enjs:format scanned.page)]
+        ['scan_limit' (numb:enjs:format ?:(=('' needle) 20 64))]
+        ['text_limit_bytes' %n '800']
+    ==
+  ^-  (list [@t json])
+  ?~(note ~ ~[['note' %s u.note]])
 --

@@ -50,6 +50,26 @@
   ^-  (unit term)
   =/  =event:h  [%input-received [0v1 source `~nec ~ ~2026.9.8 [%user 'request']]]
   (origin:admin ~[event] ~zod `~nec)
+++  origin-as
+  |=  [source=input-source:h actor=(unit @p)]
+  ^-  (unit term)
+  =/  =event:h  [%input-received [0v1 source actor ~ ~2026.9.8 [%user 'request']]]
+  (origin:admin ~[event] ~zod `~nec)
+++  test-owner-dm-acp-and-local-poke-administer-but-channels-and-other-dms-do-not
+  ;:  weld
+      (expect-eq !>(`%tlon) !>((origin [%hand 'b' 'tlon' 'dm/~nec' 'e' '~nec'])))
+      (expect-eq !>(`%local) !>((origin-as [%acp 'client'] `~zod)))
+      (expect-eq !>(`%local) !>((origin-as [%poke ~zod] `~zod)))
+      (expect-eq !>(~) !>((origin [%hand 'b' 'tlon' 'chat/~lux/test' 'e' '~nec'])))
+      (expect-eq !>(~) !>((origin-as [%hand 'b' 'tlon' 'dm/~bus' 'e' '~bus'] `~bus)))
+  ==
+++  test-a-reserved-client-name-gives-no-local-origin
+  =/  name  (connection:admin ['session' 3 'call'])
+  ;:  weld
+      (expect-eq !>(~) !>((origin-as [%acp name] `~zod)))
+      (expect-eq !>(~) !>((origin-as [%acp 'admin--x'] `~zod)))
+      (expect-eq !>(`%local) !>((origin-as [%acp 'client'] `~zod)))
+  ==
 ++  test-only-owner-direct-input-has-administrative-provenance
   ;:  weld
       (expect-eq !>(`%peer) !>((origin [%peer ~nec 0v1])))
@@ -64,6 +84,17 @@
   ;:  weld
       (expect-eq !>(`ticket) !>((decode:admin (connection:admin ticket))))
       (expect-eq !>(~) !>((decode:admin 'ordinary-client')))
+  ==
+++  test-connection-names-starting-with-admin-are-reserved
+  =/  long  (connection:admin [(crip (reap 3.000 'a')) 3 'call'])
+  ;:  weld
+      (expect-eq !>(&) !>((reserved:admin (connection:admin ['session' 3 'call']))))
+      (expect-eq !>(&) !>((reserved:admin long)))
+      (expect-eq !>(~) !>((decode:admin long)))
+      (expect-eq !>(&) !>((reserved:admin 'admin--client')))
+      (expect-eq !>(~) !>((decode:admin 'admin--client')))
+      (expect-eq !>(|) !>((reserved:admin 'ordinary-client')))
+      (expect-eq !>(|) !>((reserved:admin 'admin-client')))
   ==
 ++  provenance
   |=  log=(list event:h)

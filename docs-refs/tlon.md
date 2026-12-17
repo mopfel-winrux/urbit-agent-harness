@@ -103,15 +103,19 @@ automatically, including after reload. Directory pages return at most 100 entrie
 within the tool's JSON byte budget. Continue with `next_offset`; these are live
 views, so concurrent directory changes can shift positions.
 
-`history` and `search_history` take exactly one of `ship` or `channel`; optional
-`parent` selects a thread. Use exact `message_id` values from their results,
+`history`, `get_message`, `history_around` and `search_history` default to the
+current conversation and thread. Supply `ship` or `channel` to select an
+explicit conversation, with optional `parent` for a thread. For a group DM,
+use `club_history`, `get_club_message` or `search_club_history`.
+Ask `help` with an action name to get its arguments. Use exact `message_id` values from their results,
 including the author prefix for DMs. Each page returns up to 20 messages, with
 800-byte text previews and explicit truncation flags. Search scans at most 64
 rows per page; follow `next_cursor` even when a page has no matches. Cursors are
-bound to the destination, parent and query. `search_history` with neither `ship`
-nor `channel` searches every DM, group DM and joined chat or gallery channel with
-the native bounded search: the newest 500 messages and their replies in up to 40
-chats, returning the 20 newest matches with where each was. `react`/`unreact` accept only messages
+bound to the destination, parent and query. Use `search_history` with `scope: "all"`
+and no destination to search across DMs, group DMs and joined channels.
+This is also the default search without a current conversation. The search
+checks up to 500 recent messages and their replies across up to 40 chats,
+returning the 20 newest matches with their locations. `react`/`unreact` accept only messages
 in the latest 20-message conversation/thread window. `list_dms` includes active
 DMs and invitations, not archived conversations.
 
@@ -723,7 +727,7 @@ at most 20 matches per call. This is bounded local history search, not a complet
 index. An empty page with `has_more: true` is not an exhaustive no-match.
 Where the ship-wide `tlon` tool is granted, these two are left out of the
 catalog: its `history` and `search_history` cover this conversation as well,
-and its `search_history` without `ship` or `channel` covers every other chat.
+and `search_history` with `scope: "all"` searches across chats.
 
 Both return `messages`, a separate thread `parent`, `next_cursor`, `has_more`,
 `scanned`, `scan_limit`, and `text_limit_bytes`; search also reports the parent's

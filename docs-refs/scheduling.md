@@ -2,10 +2,11 @@
 
 Ask for a follow-up, recurring work, or a reminder through an authorized
 [conversation hand](hands.md), such as Tlon. Results return to the same
-destination. Open **Settings → Schedules** to inspect or cancel jobs.
+destination. Open **Settings → Schedules** to inspect, pause, resume or cancel jobs.
 
 Active bound conversations receive `schedule_once`, `cron_add`, `cron_list`,
-`cron_remove`, and `reminder_add`. Unbound browser conversations, delegated
+`cron_pause`, `cron_update`, `cron_remove`, `cron_delete`, `cron_retry`, and
+`reminder_add`. Unbound browser conversations, delegated
 agents, and scheduled runs cannot enable these through a configuration flag.
 
 ## Tasks and literal reminders
@@ -38,15 +39,30 @@ Harness. Editing their configuration cannot expand these permissions. The head
 checks source permissions before admitting work and dispatching tools, including
 Tlon's actor and conversation checks.
 
-Disabling or replacing a source binding, or changing its effective grants,
-pauses affected jobs. Re-enabling the source does not resume them; reschedule
-explicitly. Hand workers authenticate actors and deliver results.
+## Pause and resume
+
+Pausing an active job disables its run binding and removes its tools. It
+keeps the conversation, history, destination and remaining runs. Disabling
+the source binding or revoking a saved grant also pauses the job. Restoring
+permission leaves it paused until an explicit resume.
+
+To resume, use Settings or read the current revision with `cron_list` and
+send `cron_update` with that revision, the job ID and `args: {"enabled":true}`.
+The head checks the source, actor, run binding and saved grants again.
+It restores only the job's original tools. Recurring work skips missed runs.
+A one-time job keeps its exact instant. If that instant has passed or the
+budget is exhausted, provide a complete replacement schedule with
+`enabled: true`. Use `enabled: false` to save an edit in the paused state.
+Pending work or unsettled delivery must settle before an edit.
 
 ## Timing, delivery and retention
 
 One head-owned Behn wake follows the earliest outstanding schedule deadline.
 Downtime coalesces to one run, never a missed-run backlog. The run budget advances
-in the same Gall transaction as ledger admission. Pending execution or pending,
+in the same Gall transaction as ledger admission. A full queue leaves the
+job and its budget unchanged and schedules another attempt in 30 seconds.
+Scheduled model calls wait for any necessary OpenAI or xAI subscription
+renewal before dispatch. Pending execution or pending,
 claimed or uncertain publication blocks another run of that schedule.
 
 Results enter the hand's outbox. Check delivery separately from execution;
@@ -66,6 +82,8 @@ Owner-authenticated ACP clients use:
 | --- | --- | --- |
 | `harness/cron` | optional `binding` | Schedule rows, optionally scoped to a source binding |
 | `harness/cron/add` | `id`, `binding`, `actor`, `kind`, `args` | Created schedule row |
+| `harness/cron/pause` | `id` | Current schedule row |
+| `harness/cron/edit` | `id`, `revision`, `args` | Updated schedule row |
 | `harness/cron/cancel` | `id` | Updated schedule rows |
 | `harness/cron/clear` | `id` | Remaining schedule rows |
 
@@ -78,13 +96,14 @@ and source session; callers cannot replace these through the job arguments.
 Native applications watch `/crons/[request-id]` on `%harness`, then poke mark
 `%harness-cron` with `request:harness-cron`. A `%noun` fact returns
 `(each json @t)`. The mark also accepts JSON `{id, action}`, with action keys
-`add`, `list`, `cancel`, or `clear`. The read-only `/cron/json` scry projects
+`add`, `list`, `pause`, `edit`, `cancel`, `retry`, `delete` or `clear`. The read-only `/cron/json` scry projects
 the same rows. These are same-ship/owner APIs, like the existing hand boundary.
 Model tools additionally require an exact outstanding request and source input;
 listing and cancellation cannot expose another source binding's schedules.
 
 The JavaScript `HandClient` wraps these as `schedule(binding, options)`,
-`schedules(binding)`, `cancelSchedule(id)`, and `clearSchedule(id)`.
+`schedules(binding)`, `pauseSchedule(id)`, `resumeSchedule(id, revision)`,
+`cancelSchedule(id)` and `clearSchedule(id)`.
 
 ## Verification
 

@@ -94,4 +94,17 @@
   =/  cfg=config:h  *config:h
   =.  cfg  cfg(zdr &, url 'https://api.openai.com/v1/responses')
   (expect !>(?=(^ (missing:auth fixture cfg))))
+++  test-only-client-version-errors-change-the-catalog-cache
+  =/  rejected
+    |=  [status=@ud text=@t]
+    (version-rejected:auth (release-reply status text))
+  ;:  weld
+      (expect !>((rejected 400 'Invalid client_version')))
+      (expect !>((rejected 422 'Unsupported client version')))
+      (expect !>((rejected 426 '')))
+      (expect !>(!(rejected 400 'Invalid account')))
+      (expect !>(!(rejected 401 'client_version')))
+      (expect !>(!(rejected 429 'client_version')))
+      (expect !>(!(rejected 503 'client_version')))
+  ==
 --

@@ -40,6 +40,8 @@
     %'cron_add'  'Scheduling a task'
     %'reminder_add'  'Setting a reminder'
     %'cron_list'  'Checking schedules'
+    %'cron_pause'  'Pausing a schedule'
+    %'cron_update'  'Updating a schedule'
     %'cron_remove'  'Cancelling a schedule'
     %'call_mcp_tool'  'Using a connected service'
   ==

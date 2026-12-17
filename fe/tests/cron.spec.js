@@ -65,3 +65,15 @@ for (const [width, theme] of [[1440, 'light'], [390, 'light'], [390, 'dark']]) t
     await page.screenshot({ path: `../.impeccable/review/cron/${width === 1440 ? 'desktop' : `mobile-${theme}`}.png`, fullPage: true })
   }
 })
+
+test('pause and resume use the current revision and keep remaining runs', async ({ page }) => {
+  await page.goto('/apps/harness/tests/tlon-fixture.html?schedules')
+  await page.evaluate(() => {
+    window.tlonFixture.cron = [{ id: '0v1', revision: '0v1', prompt: 'Check mail', state: 'active', remaining: 3 }]
+    window.dispatchEvent(new Event('focus'))
+  })
+  await page.getByRole('button', { name: 'Pause schedule' }).click()
+  await expect(page.getByText(/paused · 3 runs remaining/)).toBeVisible()
+  await page.getByRole('button', { name: 'Resume schedule' }).click()
+  await expect(page.getByText(/active · 3 runs remaining/)).toBeVisible()
+})

@@ -13,6 +13,14 @@ export default function CronSettings() {
     catch (cause) { setError(cause.message) }
     finally { setBusy(null) }
   }
+  const toggle = async ({ id, state, revision }) => {
+    const pause = state === 'active'
+    setBusy({ id, action: pause ? 'pause' : 'resume' }); setError(''); setNotice('')
+    try {
+      await api.action(pause ? { pauseCron: id } : { resumeCron: { id, revision } })
+    } catch (cause) { setError(cause.message) }
+    finally { await schedules.refresh(); setBusy(null) }
+  }
   const retry = async (job) => {
     setBusy({ id: job.id, action: 'retry' }); setError(''); setNotice('')
     try {
@@ -37,10 +45,14 @@ export default function CronSettings() {
       {job.evidenceAvailable === false && <p className="field-note">The head is unavailable; execution and delivery evidence cannot currently be read.</p>}
       {job.reason && <p className="field-note">{job.reason}</p>}
       <div className="settings-actions"><a href={`#/${encodeURIComponent(job.runSessionId)}`}>Run conversation</a><a href={`#/${encodeURIComponent(job.sessionId)}`}>Source conversation</a>
+      {(job.state === 'active' || (['paused', 'cancelled'].includes(job.state) && job.remaining > 0)) &&
+        <button type="button" className="text-button" disabled={busy !== null || !!schedules.error} onClick={() => toggle(job)}>
+          {job.state === 'active' ? 'Pause schedule' : 'Resume schedule'}
+        </button>}
       {job.retryable && <button type="button" className="text-button" disabled={busy !== null || !!schedules.error} onClick={() => retry(job)}>{busy?.id === job.id && busy.action === 'retry' ? 'Retrying…' : 'Retry failed run'}</button>}
       {job.clearable ? <button type="button" className="text-button" disabled={busy !== null || !!schedules.error} onClick={() => update(job.id, true)}>{busy?.id === job.id && busy.action === 'clear' ? 'Clearing…' : 'Clear finished schedule'}</button>
         : job.state !== 'cancelled' && <button type="button" className="text-button" disabled={busy !== null || !!schedules.error} onClick={() => update(job.id)}>{busy?.id === job.id && busy.action === 'cancel' ? 'Cancelling…' : 'Cancel schedule'}</button>}</div>
     </article>)}
-    <p className="field-note">Cancellation cannot retract dispatched effects. Clear removes completed or cancelled schedules only after their work is settled; conversation history and delivery receipts remain.</p>
+    <p className="field-note">Resuming skips missed runs. Pausing or cancelling cannot retract dispatched effects. Clear removes completed or cancelled schedules only after their work is settled; conversation history and delivery receipts remain.</p>
   </section>
 }

@@ -159,6 +159,31 @@
       wire.request
     [%iris %http-response catalog]
   (expect-eq !>(current) !>(!<(state-0 ~(on-save +.updated bowl))))
+++  test-concurrent-context-refreshes-share-a-lookup-and-ignore-a-stale-wake
+  %-  isolated
+  |=  ignored=*
+  =/  loaded  (~(on-load head bowl) !>(fixture))
+  =/  initial  (release-request -.loaded)
+  =/  first  (~(on-arvo +.loaded bowl) wire.initial [%iris %http-response (reply '{}')])
+  =/  later  bowl
+  =.  now.later  (add now.later ~h6)
+  =/  one  '{"jsonrpc":"2.0","id":1,"method":"session/new"}'
+  =/  two  '{"jsonrpc":"2.0","id":2,"method":"session/new"}'
+  =/  =update:v1:ac  [%messages 'fixture' %agent ~[[1 now.later one] [2 now.later two]]]
+  =/  batch  (~(on-agent +.first later) /acp/watch [%fact %acp-update-1 !>(update)])
+  =/  lookup  (release-request -.batch)
+  =/  timers
+    (skim -.batch |=(c=card:agent:gall ?=([%pass [%codex-release *] %arvo %b %wait *] c)))
+  =/  fetched
+    %+  ~(on-arvo +.batch later)  wire.lookup
+    [%iris %http-response (reply '{"version":"2.3.4"}')]
+  =.  now.later  (add now.later ~s3)
+  =/  stale  (~(on-arvo +.fetched later) wire.lookup [%behn %wake ~])
+  ;:  weld
+      (expect-eq !>(1) !>((lent timers)))
+      (expect-eq !>(1) !>((lent (requests -.fetched))))
+      (expect-eq !>(~) !>((requests -.stale)))
+  ==
 ++  test-release-timeout-dispatches-only-once
   %-  isolated
   |=  ignored=*
@@ -214,15 +239,18 @@
   =/  sent  (picked -.fetched)
   =/  again  (~(on-agent +.fetched bowl) /acp/watch (picker 2 catalog-url:auth))
   =/  cached  (picked -.again)
-  =/  reject=sign-arvo  [%iris %http-response %finished [400 ~] ~]
+  =/  reject=sign-arvo  [%iris %http-response %finished [426 ~] ~]
   =/  retry  (~(on-arvo +.again bowl) wire.sent reject)
   =/  fallback  (picked -.retry)
   =/  failed  (~(on-arvo +.retry bowl) wire.fallback reject)
+  =/  after  (~(on-agent +.failed bowl) /acp/watch (picker 3 catalog-url:auth))
+  =/  reused  (picked -.after)
   ;:  weld
       (expect-eq !>(~) !>(header-list.request.lookup))
       (expect-eq !>((cat 3 catalog-prefix:auth '1.2.3')) !>(url.request.sent))
       (expect-eq !>(url.request.sent) !>(url.request.cached))
       (expect-eq !>(device-models:auth) !>(url.request.fallback))
+      (expect-eq !>(device-models:auth) !>(url.request.reused))
       (expect !>(!(lien -.failed |=(c=card:agent:gall ?=([%pass * %arvo %i %request *] c)))))
   ==
 ++  test-picker-refuses-a-different-providers-catalog

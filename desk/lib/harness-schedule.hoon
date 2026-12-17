@@ -156,6 +156,14 @@
     fingerprint  fingerprint.job
   ==
 ::
+::  Skip missed recurrences. A one-time task keeps its exact instant.
+++  resume-at
+  |=  [job=schedule:c now=@da]
+  ^-  (unit @da)
+  ?:  =(remaining.job 0)  ~
+  ?:  =(*pattern:c pattern.job)  ?:((gth next.job now) `next.job ~)
+  (next:calendar pattern.job now)
+::
 ++  retryable
   |=  [job=job:c db=state:hh]
   ^-  ?
@@ -274,6 +282,7 @@
   %-  of
   :~  add+(ot ~[id+id binding+so actor+so kind+json-kind args+|=(a=json a)])
       list+(ot ~[binding+(mu so)])
+      pause+(ot ~[id+id])
       cancel+(ot ~[id+id])
       clear+(ot ~[id+id])
       edit+(ot ~[id+id revision+id args+|=(a=json a)])

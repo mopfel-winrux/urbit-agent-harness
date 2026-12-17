@@ -19,62 +19,119 @@
 ++  dm-reply
   |=  [post=writ:v7:cv id=[@p @da]]
   ^-  reply:v7:cv
+  (need (find-dm-reply post id))
+::
+++  find-dm-reply
+  |=  [post=writ:v7:cv id=[@p @da]]
+  ^-  (unit reply:v7:cv)
   =/  found=(list [at=@da value=(may:v7:cv reply:v7:cv)])
     %+  skim  (tap:on:dm-replies:hist replies.post)
     |=  [at=@da value=(may:v7:cv reply:v7:cv)]
     ?:(?=(%| -.value) | =(id id.+.value))
-  ?~  found  !!
+  ?~  found  ~
   ?>  ?=(%& -.value.i.found)
-  +.value.i.found
+  `+.value.i.found
 ::
 ++  channel-post
   |=  [nest=[kind=@tas ship=@p name=@tas] id=@da]
   ^-  post:v10:dv
+  (need (find-post nest id))
+::
+++  find-post
+  |=  [nest=[kind=@tas ship=@p name=@tas] id=@da]
+  ^-  (unit post:v10:dv)
   =/  page=paged-posts:v10:dv
     .^  paged-posts:v10:dv  %gx
       %+  weld  (channel-posts:read-path %v5 nest)
       /older/(scot %ud +(id))/1/outline/channel-posts-5
     ==
   =/  value  (get:on-posts:v10:dv posts.page id)
-  ?>  ?=([~ %& *] value)
-  +.u.value
+  ?.  ?=([~ %& *] value)  ~
+  `+.u.value
 ::
 ++  channel-reply
   |=  [nest=[kind=@tas ship=@p name=@tas] parent=@da id=@da]
   ^-  reply:v10:dv
+  (need (find-reply nest parent id))
+::
+++  find-reply
+  |=  [nest=[kind=@tas ship=@p name=@tas] parent=@da id=@da]
+  ^-  (unit reply:v10:dv)
   =/  =replies:v10:dv
     .^  replies:v10:dv  %gx
       %+  weld  (channel-replies:read-path %v5 nest parent)
       /older/(scot %ud +(id))/1/channel-replies-5
     ==
   =/  value  (get:on-replies:v10:dv replies id)
-  ?>  ?=([~ %& *] value)
-  +.u.value
+  ?.  ?=([~ %& *] value)  ~
+  `+.u.value
+::
+::  The DM id includes the sender's time, which can differ from the local
+::  time key. %gu checks the id, including tombstones. A zero-radius page
+::  around that id returns the tombstone where an exact scry would fail.
+::
+++  find-dm-post
+  |=  [who=@p id=[@p @da]]
+  ^-  (unit writ:v7:cv)
+  =/  base=path  /(scot %p our.bowl)/chat/(scot %da now.bowl)/dm/(scot %p who)
+  =/  key=path  /(scot %p -.id)/(scot %ud +.id)
+  ?.  .^(? %gu (weld base (weld /writs/writ/id key)))  ~
+  =/  page=paged-writs:v7:cv
+    .^  paged-writs:v7:cv  %gx
+      %+  weld  (dm-writs:read-path who)
+      (weld /around (weld key /0/heavy/chat-paged-writs-4))
+    ==
+  =/  rows  (tap:on:writs:v7:cv writs.page)
+  ?.  ?=([[@ %& *] ~] rows)  ~
+  `+.+.i.rows
+::
+++  lookup
+  |=  [args=json to=destination:t]
+  ^-  (each message:hp @t)
+  =/  raw  (required:spec args 'message_id' 256)
+  =/  absent  ?~(parent.to 'that post' 'the post that reply belongs to')
+  ?-  -.to
+      %dm
+    =/  id  (dm-id:spec raw)
+    =/  post  (find-dm-post who.to (fall parent.to id))
+    ?~  post  [%| absent]
+    ?~  parent.to  [%& (dm-post:hp u.post)]
+    =/  reply  (find-dm-reply u.post id)
+    ?~  reply  [%| 'that reply']
+    [%& (dm-reply:hp u.reply)]
+      %channel
+    =/  id  (timestamp:spec raw)
+    =/  post  (find-post nest.to (fall parent.to id))
+    ?~  post  [%| absent]
+    ?~  parent.to
+      :-  %&
+      %:  make-message:hp
+        (scot %da id)
+        author:+.+.u.post
+        sent:+.+.u.post
+        content:+.+.u.post
+
+      ==
+    =/  reply  (find-reply nest.to u.parent.to id)
+    ?~  reply  [%| 'that reply']
+    :-  %&
+    %:  make-message:hp
+      (scot %da id)
+      author:+.+.u.reply
+      sent:+.+.u.reply
+      content:+.+.u.reply
+
+    ==
+  ==
 ::
 ++  get
   |=  args=json
   ^-  message:hp
   =/  to  (destination:spec args)
   ?>  (available:~(. conversation bowl) to)
-  =/  id  (required:spec args 'message_id' 256)
-  ?-  -.to
-      %dm
-    =/  id  (dm-id:spec id)
-    ?~  parent.to  (dm-post:hp (dm-post who.to id))
-    (dm-reply:hp (dm-reply (dm-post who.to u.parent.to) id))
-      %channel
-    =/  id  (timestamp:spec id)
-    ?~  parent.to
-      =/  post  (channel-post nest.to id)
-      (make-message:hp (scot %da id) author:+.+.post sent:+.+.post content:+.+.post)
-    =/  reply  (channel-reply nest.to u.parent.to id)
-    (make-message:hp (scot %da id) author:+.+.reply sent:+.+.reply content:+.+.reply)
-  ==
-::
-++  read
-  |=  args=json
-  ^-  json
-  (render args (get args))
+  =/  found  (lookup args to)
+  ?>  ?=(%& -.found)
+  p.found
 ::
 ++  render
   |=  [args=json message=message:hp]
@@ -100,10 +157,8 @@
   ==
 ::
 ++  around
-  |=  args=json
+  |=  [to=destination:t focus=message:hp]
   ^-  json
-  =/  to  (destination:spec args)
-  =/  focus  (get args)
   =/  rows=(list message:hp)
     ?-  -.to
         %dm
@@ -170,6 +225,11 @@
 ++  change
   |=  [args=json wire=wire]
   ^-  card:agent:gall
+  card:(change-with-target args wire)
+::
+++  change-with-target
+  |=  [args=json wire=wire]
+  ^-  [target=message:hp =card:agent:gall]
   =/  action  (required:spec args 'action' 32)
   =/  delete  =('delete_message' action)
   =/  to  (destination:spec args)
@@ -183,24 +243,31 @@
     =/  id  (dm-id:spec id)
     ?>  =(our.bowl -.id)
     =/  post  (dm-post who.to ?~(parent.to id u.parent.to))
-    =/  delta=diff:dm:v7:cv
-      ?~  parent.to  [id %del ~]
+    =/  [target=message:hp delta=diff:dm:v7:cv]
+      ?~  parent.to  [(dm-post:hp post) [id %del ~]]
       =/  reply  (dm-reply post id)
       ?>  =(id id.reply)
-      [u.parent.to %reply id ~ %del ~]
-    [%pass wire %agent [our.bowl %chat] %poke %chat-dm-action-2 !>(`action:dm:v7:cv`[who.to delta])]
+      [(dm-reply:hp reply) [u.parent.to %reply id ~ %del ~]]
+    :-  target
+    :*  %pass  wire  %agent  [our.bowl %chat]  %poke  %chat-dm-action-2
+        !>(`action:dm:v7:cv`[who.to delta])
+    ==
       %channel
     =/  id  (timestamp:spec id)
     =/  post  (channel-post nest.to ?~(parent.to id u.parent.to))
-    =/  command=a-channels:v10:dv
+    =/  [target=message:hp command=a-channels:v10:dv]
       ?~  parent.to
+        =/  orig  (make-message:hp (scot %da id) author:+.+.post sent:+.+.post content:+.+.post)
+        :-  orig
         ?:  delete  [%channel nest.to %post %del id]
         ?>  =(our.bowl author:+.+.post)
         [%channel nest.to %post %edit id +.+.post(content content)]
       =/  reply  (channel-reply nest.to u.parent.to id)
+      =/  orig  (make-message:hp (scot %da id) author:+.+.reply sent:+.+.reply content:+.+.reply)
+      :-  orig
       ?:  delete  [%channel nest.to %post %reply u.parent.to %del id]
       ?>  =(our.bowl author:+.+.reply)
       [%channel nest.to %post %reply u.parent.to %edit id +.+.reply(content content)]
-    [%pass wire %agent [our.bowl %channels] %poke %channel-action-2 !>(command)]
+    [target [%pass wire %agent [our.bowl %channels] %poke %channel-action-2 !>(command)]]
   ==
 --

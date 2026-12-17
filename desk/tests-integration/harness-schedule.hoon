@@ -205,6 +205,39 @@
       (expect-eq !>(~[%web]) !>(tools:(~(got by schedules.next) 0v1)))
       (expect-eq !>(%paused) !>(state:(~(got by schedules.revoked) 0v1)))
   ==
+++  test-pause-and-resume-check-current-authority-and-restore-only-saved-grants
+  %-  isolated
+  |=  ignored=*
+  =/  s  fixture
+  =/  cfg  defaults.s(tools ~[%workspace %web])
+  =.  sessions.s  (~(put by sessions.s) 'source' [~[[%config-replaced cfg]] 1])
+  =/  j  job
+  =.  tools.j  ~[%web]
+  =.  schedules.s  (my ~[[0v1 j]])
+  =/  loaded  (~(on-load head bowl) !>(s))
+  =/  stopped  (~(on-poke +.loaded bowl) %harness-cron !>(`request:c`['p' [%pause 0v1]]))
+  =/  saved  !<(state-0 ~(on-save +.stopped bowl))
+  =/  paused  (~(got by schedules.saved) 0v1)
+  =/  args  (pairs:enjs:format ~[['enabled' %b &]])
+  =/  request  !>(`request:c`['r' [%edit 0v1 (sham paused) args]])
+  =/  later  bowl
+  =.  now.later  ~2026.9.10
+  =/  resumed  (~(on-poke +.stopped later) %harness-cron request)
+  =/  after  !<(state-0 ~(on-save +.resumed later))
+  =/  active  (~(got by schedules.after) 0v1)
+  =/  view  (play:hl log:(~(got by sessions.after) run-sid.j))
+  =.  sessions.saved  sessions:fixture
+  =/  revoked  (~(on-load head later) !>(saved))
+  =/  refused  (~(on-poke +.revoked later) %harness-cron request)
+  =/  final  !<(state-0 ~(on-save +.refused later))
+  ;:  weld
+      (expect-eq !>(%paused) !>(state.paused))
+      (expect !>(!enabled:(~(got by bindings.hands.saved) run-sid.j)))
+      (expect-eq !>(j(next ~2026.9.10..00.01.00)) !>(active))
+      (expect !>(enabled:(~(got by bindings.hands.after) run-sid.j)))
+      (expect-eq !>(~[%web]) !>(tools.config.view))
+      (expect-eq !>(schedules.saved) !>(schedules.final))
+  ==
 ++  test-edit-is-versioned-and-delete-retains-history
   %-  isolated
   |=  ignored=*
@@ -243,6 +276,59 @@
     cards
   |=  c=card:agent:gall
   ^-((unit http-card:renew) ?:(?=([%pass [%llm *] %arvo %i %request *] c) `c ~))
+++  test-capacity-retries-without-spending-a-run
+  %-  isolated
+  |=  ignored=*
+  =/  s  fixture
+  =.  schedules.s  (my ~[[0v1 job]])
+  =.  queue.hands.s  (gulf 1 128)
+  =.  observations.hands.s
+    %-  ~(gas by observations.hands.s)
+    %+  turn  queue.hands.s
+    |=  k=@uv
+    ^-  [@uv observation:hh]
+    [k ['source-binding' (scot %uv k) 'alice' 'queued' now:bowl %queued]]
+  =/  due  bowl
+  =.  now.due  next:job
+  =/  out  (~(on-load head due) !>(s))
+  =/  saved  !<(state-0 ~(on-save +.out due))
+  ;:  weld
+      (expect-eq !>(schedules.s) !>(schedules.saved))
+      (expect-eq !>(`(add now.due ~s30)) !>(schedule-wake.saved))
+  ==
+++  test-due-job-renews-openai-before-sending
+  %-  isolated
+  |=  ignored=*
+  =/  s  fixture
+  =.  schedules.s  (my ~[[0v1 job]])
+  =/  cfg  defaults.s(url device-url:auth, model 'fixture-model')
+  =.  sessions.s  (~(put by sessions.s) run-sid:job [~[[%config-replaced cfg]] 2])
+  =.  provider-keys.s
+    %-  my
+    :~  ['openai-device' 'expired']  ['openai-refresh' 'refresh']
+        ['openai-expires' (scot %da ~2020.1.1)]
+    ==
+  =/  loaded  (~(on-load head bowl) !>(s))
+  =/  due  bowl
+  =.  now.due  next:job
+  =/  out  (~(on-arvo +.loaded due) /schedules/(scot %da next:job) [%behn %wake ~])
+  =/  renewals
+    %+  murn  -.out
+    |=  c=card:agent:gall
+    ^-  (unit wire)
+    ?.  ?=([%pass [%openai-renew @ ~] %arvo %i %request *] c)  ~
+    `p.c
+  ?>  ?=([* ~] renewals)
+  =/  body  '{"access_token":"fresh","refresh_token":"rotated","expires_in":3600}'
+  =/  renewed
+    %+  ~(on-arvo +.out due)  i.renewals
+    [%iris %http-response %finished [200 ~] `['application/json' (as-octs:mimes:html body)]]
+  =/  sent  (requests -.renewed)
+  ?>  ?=([* ~] sent)
+  ;:  weld
+      (expect-eq !>(~) !>((requests -.out)))
+      (expect !>((lien header-list.request.i.sent |=([@t v=@t] =('Bearer fresh' v)))))
+  ==
 ++  failed-fixture
   ^-  state-0
   =/  s  fixture

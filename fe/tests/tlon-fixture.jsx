@@ -30,7 +30,7 @@ api.read = async (path) => {
   if (path.startsWith('tlon/work')) { window.tlonFixture.workReads.push(path); return structuredClone(window.tlonFixture.work) }
   return read(path)
 }
-api.action = async ({ tlon, tlonProfile, tlonLens, retryLens, cancelCron, clearCron, retryCron, hand, retryAdmission }) => {
+api.action = async ({ tlon, tlonProfile, tlonLens, retryLens, pauseCron, resumeCron, cancelCron, clearCron, retryCron, hand, retryAdmission }) => {
   if (tlonLens) {
     window.tlonFixture.lensConfig = tlonLens
     state = { ...state, lens: { ...state.lens, enabled: tlonLens.enabled, owner: tlonLens.expectedOwner } }
@@ -52,6 +52,13 @@ api.action = async ({ tlon, tlonProfile, tlonLens, retryLens, cancelCron, clearC
       return { ...record, status: hand?.resolve?.status || 'completed', canResolve: false, canRetry: false }
     })
     return {}
+  }
+  if (pauseCron || resumeCron) {
+    const job = window.tlonFixture.cron.find(job => job.id === (pauseCron || resumeCron.id))
+    if (resumeCron && resumeCron.revision !== job.revision) throw new Error('Schedule changed')
+    job.state = pauseCron ? 'paused' : 'active'
+    job.revision = pauseCron ? '0v2' : '0v3'
+    return structuredClone(job)
   }
   if (clearCron) {
     if (window.tlonFixture.clearError) throw new Error(window.tlonFixture.clearError)

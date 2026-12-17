@@ -123,6 +123,8 @@
   =/  once  (advance:schedule job 0v1 ~2026.9.10..12.00.30)
   =/  done  (advance:schedule once 0v2 ~2026.9.10..12.02.00)
   ;:  weld
+      (expect-eq !>(`~2026.9.11..00.01.00) !>((resume-at:schedule once ~2026.9.11)))
+      (expect-eq !>(~) !>((resume-at:schedule done ~2026.9.11)))
       (expect-eq !>(1) !>(remaining.once))
       (expect-eq !>(~2026.9.10..12.01.00) !>(next.once))
       (expect-eq !>(%complete) !>(state.done))
@@ -139,6 +141,8 @@
   =/  done  (advance:schedule once 0v3 ~2026.9.10..15.02.18)
   =/  repeat  (mule |.((advance:schedule done 0v4 ~2026.9.11)))
   ;:  weld
+      (expect-eq !>(`next.once) !>((resume-at:schedule once ~2026.9.10)))
+      (expect-eq !>(~) !>((resume-at:schedule once next.once)))
       (expect-eq !>(%prompt) !>(kind.once))
       (expect-eq !>(~2026.9.10..15.02.17) !>(next.once))
       (expect-eq !>('UTC-05:00') !>(timezone.once))

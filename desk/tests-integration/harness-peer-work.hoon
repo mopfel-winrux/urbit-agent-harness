@@ -15,6 +15,7 @@
   ^-  state-0
   =/  saved=state-0  *state-0
   =.  saved  saved(defaults builtin-config:defaults, local-mcp-seen 1, welcome-seen 1)
+  =.  provider-keys.saved  (my ~[['openai-device' 'fixture-subscription']])
   =.  peers.saved  (my ~[[other [~[%workspace %peers] ~ 0 ~]]])
   =/  created
     %:  apply:work
