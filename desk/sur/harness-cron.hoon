@@ -36,6 +36,7 @@
 +$  action
   $%  [%add id=@uv binding=@t actor=@t kind=?(%prompt %reminder) args=json]
       [%list binding=(unit @t)]
+      [%pause id=@uv]
       [%cancel id=@uv]
       [%clear id=@uv]
       [%edit id=@uv revision=@uvH args=json]

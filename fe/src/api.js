@@ -9,6 +9,8 @@ async function action(value) {
   if (value.tlonProfile) return acp.call('harness/tlon/profile/set', value.tlonProfile)
   if (value.tlonLens) return acp.call('harness/tlon/lens/configure', value.tlonLens)
   if (value.retryLens) return acp.call('harness/tlon/lens/retry')
+  if (value.pauseCron) return acp.call('harness/cron/pause', { id: value.pauseCron })
+  if (value.resumeCron) return acp.call('harness/cron/edit', { ...value.resumeCron, args: { enabled: true } })
   if (value.cancelCron) return acp.call('harness/cron/cancel', { id: value.cancelCron })
   if (value.clearCron) return acp.call('harness/cron/clear', { id: value.clearCron })
   if (value.retryCron) return acp.call('harness/cron/retry', value.retryCron)

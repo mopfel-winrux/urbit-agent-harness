@@ -7,10 +7,16 @@
   |=  request=ticket
   ^-  @t
   (cat 3 'admin--' (scot %uv (jam request)))
+::  Connection names starting with admin-- are reserved for +connection;
+::  one that does not decode is refused, never taken for a client.
+++  reserved
+  |=  name=@t
+  ^-  ?
+  =('admin--' (end [3 7] name))
 ++  decode
   |=  name=@t
   ^-  (unit ticket)
-  ?.  &((lte (met 3 name) 4.096) =('admin--' (end [3 7] name)))  ~
+  ?.  &((reserved name) (lte (met 3 name) 4.096))  ~
   =/  raw  (slaw %uv (rsh [3 7] name))
   ?~  raw  ~
   =/  parsed  (mule |.(;;(ticket (cue u.raw))))
@@ -30,7 +36,7 @@
   ?~  input  ~
   =/  source  source.u.input
   ?+  -.source  ~
-    %acp  ?:(=(`our actor.u.input) `%local ~)
+    %acp  ?:(&(!(reserved client.source) =(`our actor.u.input)) `%local ~)
       %poke
     ?.  &(=(ship.source our) =(`our actor.u.input))  ~
     `%local
@@ -76,12 +82,14 @@
       'harness/peers, harness/peers/remote, harness/mcp/servers, harness/search, '
       'harness/summary-models, harness/skills, harness/skill (name), harness/tlon, '
       'harness/tlon/profile, harness/tlon/contacts, harness/cron, '
-      'harness/tlon/work, session/list, harness/session/config (sessionId), '
+      'harness/tlon/work (pass next as before until next is null), '
+      'session/list, harness/session/config (sessionId), '
+      'Header entries show name and set. Omit value to keep a matching value at the same URL. '
       'harness/session/snapshot (sessionId), harness/session/history (sessionId, before).\0a\0a'
       'Configuration methods: harness/defaults/configure {config}; '
       'harness/session/configure {sessionId,config}; '
       'harness/session/use-default-model {sessionId}; '
-      'harness/credential/set {provider,key}; harness/mcp/configure {servers}; '
+      'harness/mcp/configure {servers}. Provider credentials are managed by the owner. '
       'harness/search/configure {config}; harness/summary-models/configure {models}; '
       'harness/peers/configure {revision,grants,limits,config}; '
       'harness/peers/reset {ship,revision}; harness/peers/check {ship}; '
@@ -89,8 +97,11 @@
       'harness/tlon/owner/set {owner,expectedOwner,siblingMoonOwners,expectedSiblingMoonOwners}; '
       'harness/tlon/profile/set (read the profile first); '
       'harness/cron/add {id,binding,actor,kind,args}; '
-      'harness/cron/edit {id,revision,args} replaces future timing/content; harness/cron/retry {id,input} resumes the failed lastInput with current credentials; harness/cron/cancel {id}; harness/cron/delete {id}; harness/cron/clear {id}. Read schedules first; only retry on an explicit human request, never uncertain delivery.\0a\0a'
-      'Skills: harness/skill/save {name,desc,body}; harness/skill/delete {name}. '
+      'harness/cron/pause {id} stops future runs. harness/cron/edit {id,revision,args} replaces timing/content or resumes with args {"enabled":true}. harness/cron/retry {id,input} resumes the failed lastInput with current credentials; harness/cron/cancel {id}; harness/cron/delete {id}; harness/cron/clear {id}. Read schedules first; only retry on an explicit human request, never uncertain delivery.\0a\0a'
+      'harness/skills lists saved shared skills. Use read_skill for built-ins listed this turn. '
+      'Use harness/skill {name} to read the revision. For harness/skill/save {name,desc,body,revision} '
+      'pass "" to create or the current revision to update. '
+      'harness/skill/delete {name,revision} requires the current revision. '
       'Sessions: session/new {name,cwd:"/",mcpServers:[]}; session/delete {sessionId}; '
       'session/cancel {sessionId}; harness/session/rename {sessionId,name}; '
       'harness/session/fork {sessionId,name,eventCount}. '

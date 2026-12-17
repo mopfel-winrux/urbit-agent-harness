@@ -52,16 +52,21 @@
     ['error: no group this ship belongs to has that channel; join the group first' ~]
   (accepted 'join_channel' [%channel nest %join i.hosts] wire)
 ::
-::  +posted: whether a top-level post or a reply exists and is not deleted
+::  +lookup: a top-level post or reply's author and text, unless missing or deleted
 ::
-++  posted
+++  lookup
   |=  [nest=[kind=@tas ship=@p name=@tas] parent=(unit @da) id=@da]
-  ^-  ?
+  ^-  (unit [author=@p text=@t])
   =/  reader  ~(. message bowl)
-  =/  found
-    ?~  parent  (mule |.((channel-post:reader nest id)))
-    (mule |.((channel-reply:reader nest u.parent id)))
-  ?=(%& -.found)
+  ?~  parent
+    =/  found  (mule |.((channel-post:reader nest id)))
+    ?:  ?=(%| -.found)  ~
+    =*  essay  +.+.p.found
+    `[?@(author.essay author.essay ship.author.essay) (story-to-text:story content.essay)]
+  =/  found  (mule |.((channel-reply:reader nest u.parent id)))
+  ?:  ?=(%| -.found)  ~
+  =*  memo  +.+.p.found
+  `[?@(author.memo author.memo ship.author.memo) (story-to-text:story content.memo)]
 ::
 ++  pin
   |=  [action=@t args=json wire=wire nest=[kind=?(%chat %heap) ship=@p name=@tas] =channel:v10:dv]
@@ -74,7 +79,8 @@
       ==
     ['error: pinning needs the channel host or a group admin; this ship is neither' ~]
   =/  id  (timestamp:spec (required:spec args 'message_id' 128))
-  ?.  (posted nest ~ id)
+  =/  found  (lookup nest ~ id)
+  ?~  found
     :_  ~
     %+  rap  3
     :~  'error: no top-level post with that message_id in the channel; '
@@ -83,11 +89,20 @@
   =/  order=(list @da)  (fall order.channel ~)
   =/  rest  (skip order |=(at=@da =(at id)))
   ?:  =('pin_message' action)
-    ::  Quote the post pinned, as +receipt in harness-tlon-operations quotes a
-    ::  reaction's: ids of posts sent together differ only in their last digits.
+    ::  Quote the post pinned with its author, as +receipt in harness-tlon-operations
+    ::  quotes a reaction's: ids of posts sent together differ only in their last digits.
     =/  pinned  (accepted action [%channel nest %order `[id rest]] wire)
-    =/  text  (story-to-text:story content:+:(channel-post:~(. message bowl) nest id))
-    pinned(body (rap 3 body.pinned '. The pinned post reads: ' (clip:ht text 200) ~))
+    %=  pinned
+      body  %:  rap
+              3
+              body.pinned
+              '. The pinned post (by '
+              (scot %p author.u.found)
+              ') reads: '
+              (clip:ht text.u.found 200)
+              ~
+            ==
+    ==
   ?:  =(rest order)  ['error: that post is not pinned in the channel' ~]
   (accepted action [%channel nest %order `rest] wire)
 ::
@@ -100,7 +115,8 @@
   =/  id  (timestamp:spec (required:spec args 'message_id' 128))
   =/  raw-parent  (string:spec args 'parent' '' 256)
   =/  parent=(unit @da)  ?:(=('' raw-parent) ~ `(timestamp:spec raw-parent))
-  ?.  (posted nest parent id)
+  =/  found  (lookup nest parent id)
+  ?~  found
     :_  ~
     %+  rap  3
     :~  'error: no post with that message_id in the channel; copy message_id exactly from history, '
@@ -120,5 +136,11 @@
     ['error: forward to a ~ship DM, or to a chat or gallery channel this ship has joined' ~]
   =/  reference=story:v9:dv  ~[[%block %cite %chan [kind.nest ship.nest name.nest] where]]
   :_  `(publish-story:~(. io bowl) wire to reference sent ~ ~)
-  'accepted: local Tlon acknowledged forward_message; the post is a reference card to the original'
+  %+  rap  3
+  :~  'accepted: local Tlon acknowledged forward_message. The card links to the original. '
+      'The forwarded post (by '
+      (scot %p author.u.found)
+      ') reads: '
+      (clip:ht text.u.found 200)
+  ==
 --

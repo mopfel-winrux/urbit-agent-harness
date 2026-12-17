@@ -9,14 +9,17 @@
 ++  catalog-url  'https://chatgpt.com/backend-api/codex/models'
 ++  catalog-prefix  (cat 3 catalog-url '?client_version=')
 ++  device-models  (cat 3 catalog-prefix '0.177.1')
-++  codex-release-cards
-  |=  [=wire now=@da]
-  ^-  (list card:agent:gall)
-  =/  deadline  (add now ~s3)
-  =.  wire  (snoc wire (scot %da deadline))
-  :~  [%pass wire %arvo %i %request [%'GET' codex-release-url ~ ~] [0 0]]
-      [%pass wire %arvo %b %wait deadline]
-  ==
+::  A version rejection changes the shared cache. Auth, quota and service
+::  failures still get a single retry without changing other requests.
+++  version-rejected
+  |=  response=client-response:iris
+  ^-  ?
+  ?.  ?=(%finished -.response)  |
+  =/  status  status-code.response-header.response
+  ?:  =(426 status)  &
+  ?.  &(|(=(400 status) =(422 status)) ?=(^ full-file.response))  |
+  =/  body  (cass (trip (end 3^8.192 q.data.u.full-file.response)))
+  |(?=(^ (find "client_version" body)) ?=(^ (find "client version" body)))
 ++  stable-version
   |=  version=@t
   ^-  ?

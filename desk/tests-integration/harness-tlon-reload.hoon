@@ -40,6 +40,7 @@
   %-  expect
   !>  ?&  =(~ uploads.state)  =(%done stage.receipt)
           ?=(^ (find "before any upload" (trip body.receipt)))
+          ?=(^ (find "Tlon hand reloaded" (trip body.receipt)))
       ==
 ++  test-hosted-grant-reload-is-uncertain-without-claiming-a-put
   =/  state  (reload %grant)

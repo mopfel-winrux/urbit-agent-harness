@@ -75,6 +75,7 @@
 %-  agent:dbug
 ::  Release metadata is a short-lived cache outside the saved state.
 =|  codex-catalog=(unit [expires=@da url=@t])
+=|  codex-refresh=(unit [dest=wire at=@da])
 =|  state-0
 =*  state  -
 ^-  agent:gall
@@ -93,6 +94,7 @@
         ^-  (quip card _this)
         =*  updated  +.result
         =.  codex-catalog  codex-catalog.updated
+        =.  codex-refresh  codex-refresh.updated
         =/  saved  !<(state-0 on-save:updated)
         =/  before-writes  writes.workspace
         =/  before-workspace  workspace
@@ -105,12 +107,7 @@
         =.  state  saved
         =?  writes.workspace  &(!=(before-notes workspace-notes) =(before-writes writes.workspace))
           +(writes.workspace)
-        =/  out  (filter:oauth -.result openai-auth provider-keys now.bowl 'openai')
-        =^  cards  state  (accept-auth:hc out 'openai')
-        =/  out  (filter:oauth cards xai-auth provider-keys now.bowl 'xai')
-        =^  cards  state  (accept-auth:hc out 'xai')
-        ::  Schedules and runners may add work after credential renewal.
-        ::
+        =^  cards  state  (renew-logins:hc -.result)
         =^  scheduled  state
           ::  Reads and transport acknowledgements cannot invalidate schedules.
           ::  Keep live effect authorization separate from maintenance cadence.
@@ -124,9 +121,10 @@
           =^  started  state  poll-schedules:hc
           =^  waking  state  wake-schedules:hc
           [(weld started waking) state]
-        =.  cards  (weld cards scheduled)
         =^  runner-cards  state  runner-maintain:hc
-        =.  cards  (weld cards runner-cards)
+        ::  Scheduled and runner requests also need a current login.
+        =^  late  state  (renew-logins:hc (weld scheduled runner-cards))
+        =.  cards  (weld cards late)
         ::  Update projections only from the state changes they depend on.
         ::
         =?  modified  !=(before-sessions sessions)
@@ -157,6 +155,7 @@
           =/  revision=json
             (pairs:enjs:format ~[['revision' (numb:enjs:format writes.workspace)]])
           (snoc cards [%give %fact ~[/workspace-events] %json !>(revision)])
+        =^  cards  codex-refresh  (arm-codex-lookups:hc cards)
         [cards this]
   ::
   ++  on-init
@@ -178,6 +177,7 @@
   ++  on-load
     |=  old-vase=vase
     =.  codex-catalog  ~
+    =.  codex-refresh  ~
     =/  new=state-0  (load:storage old-vase)
     =.  state  new(corpus-wake ~, schedule-wake ~)
     =.  wake.knowledge  ~
@@ -836,15 +836,22 @@
           [%codex-release *]
         release-response
       ::
-          [?(%models %model-context) %codex-catalog @ *]
+          [?(%models %model-context) %codex-catalog @ @ *]
         ?.  ?=([%iris %http-response *] sign)  (on-arvo:def wire sign)
-        =/  dest=path  [i.wire t.t.t.wire]
+        =/  dest=path  [i.wire t.t.t.t.wire]
         =/  same  =((slav %uv i.t.t.wire) (identity:oauth provider-keys 'openai'))
         ?:  &(!same !?=(%progress -.client-response.sign))
           request-response(wire dest, sign [%iris %http-response %cancel ~])
         ?:  ?&  ?=(%finished -.client-response.sign)
                 !=(200 status-code.response-header.client-response.sign)
             ==
+          ::  A late rejection cannot displace a newly discovered version.
+          =?  codex-catalog
+            ?&  ?=(^ codex-catalog)
+                =(i.t.t.t.wire (scot %uv (sham url.u.codex-catalog)))
+                (version-rejected:auth client-response.sign)
+            ==
+            `[expires.u.codex-catalog device-models:auth]
           [~[(model-list-card:hc dest 'openai-device' device-models:auth)] this]
         request-response(wire dest)
       ::
@@ -892,6 +899,9 @@
               |((gte now.bowl at) ?=(%progress -.client-response.sign))
           ==
         `this
+      =/  refresh  ?=([%model-context *] dest)
+      ?:  &(refresh !=(codex-refresh `[dest at]))  `this
+      =?  codex-refresh  refresh  ~
       =/  [cleanup=card url=@t]
         ?:  ?=([%behn %wake *] sign)
           [`card`[%pass wire %arvo %i %cancel-request ~] device-models:auth]
@@ -1055,9 +1065,15 @@
       %delete  id.action
       %clear  id.action
       %cancel  id.action
+      %pause  id.action
     ==
   =/  job  (~(get by schedules) key)
   ?~  job  [[%| 'Unknown schedule ID'] ~ state]
+  ?:  ?=(%pause -.action)
+    ?.  =(%active state.u.job)
+      [[%& (one-json:schedule-lib key u.job hands)] ~ state]
+    =^  cards  state  (stop-schedule key u.job %paused 'Paused by request')
+    [[%& (one-json:schedule-lib key (~(got by schedules) key) hands)] cards state]
   ?:  ?=(%edit -.action)
     (schedule-edit action u.job)
   ?:  ?=(%retry -.action)
@@ -1148,15 +1164,48 @@
     [[%| 'Schedule changed; list schedules again before editing'] ~ state]
   ?:  (busy:schedule-lib (job-value:schedule-lib job) hands)
     [[%| 'Work or delivery is still pending; edit after it settles'] ~ state]
-  ?.  (schedule-live job)
-    [[%| 'Only an authorized active or completed schedule can be edited'] ~ state]
-  =/  parsed  (mule |.((editable:schedule-lib id.action job args.action now.bowl)))
-  ?.  ?=(%& -.parsed)
-    :*  [%| 'Provide a complete valid future schedule and prompt, or reminder time and text']  ~
-        state
-    ==
-  =.  schedules  (~(put by schedules) id.action p.parsed)
-  [[%& (one-json:schedule-lib id.action p.parsed hands)] ~ state]
+  ?.  ?=(%o -.args.action)  [[%| 'Expected schedule arguments'] ~ state]
+  =/  enabled  (~(get by p.args.action) 'enabled')
+  ?.  ?=(?(~ [~ %b ?]) enabled)  [[%| 'enabled must be true or false'] ~ state]
+  =/  stopped  ?=(?(%paused %cancelled) state.job)
+  ?:  &(stopped ?=(~ enabled))
+    [[%| 'Set enabled explicitly when editing a stopped schedule'] ~ state]
+  ?.  (schedule-live job(state %active))
+    [[%| 'Source authority or a saved tool grant is unavailable'] ~ state]
+  =/  toggle  &(?=(^ enabled) =(1 ~(wyt by p.args.action)))
+  =/  parsed
+    %-  mole
+    |.
+    ?:  toggle  job
+    (editable:schedule-lib id.action job args.action now.bowl)
+  ?~  parsed
+    [[%| 'Provide a valid future schedule and prompt, or reminder time and text'] ~ state]
+  =/  changed  u.parsed
+  ?:  =(`[%b |] enabled)
+    ?:  &(toggle !=(%active state.job))
+      [[%& (one-json:schedule-lib id.action job hands)] ~ state]
+    =^  cards  state  (stop-schedule id.action changed %paused 'Paused by request')
+    [[%& (one-json:schedule-lib id.action (~(got by schedules) id.action) hands)] cards state]
+  ?:  &(toggle !stopped)  [[%| 'Only a stopped schedule can resume'] ~ state]
+  =/  at=(unit @da)  ?:(toggle (resume-at:schedule-lib changed now.bowl) `next.changed)
+  ?~  at  [[%| 'No future run remains. Provide new timing and content.'] ~ state]
+  =.  changed  changed(state %active, reason '', next u.at)
+  =/  binding  (~(get by bindings.hands) run-sid.job)
+  ?.  ?&  ?=(^ binding)
+          (~(has by sessions) run-sid.job)
+          =([hand.job destination.job run-sid.job ~[actor.job] enabled.u.binding] u.binding)
+      ==
+    [[%| 'The original run conversation or binding is unavailable'] ~ state]
+  =.  schedules  (~(put by schedules) id.action changed)
+  =^  cards  state
+    ?.  stopped  `state
+    =/  restored  (apply:hd hands [%enable run-sid.job &] now.bowl)
+    ?>  ?=(%& -.restored)
+    =.  hands  db.p.restored
+    =/  cfg  config:(play:hl log:(need-session run-sid.job))
+    =.  tools.cfg  ?:(=(%reminder kind.job) ~ (scheduled-tools:ht tools.job))
+    (handle-action [%config run-sid.job cfg js-timeout])
+  [[%& (one-json:schedule-lib id.action changed hands)] cards state]
 ::
 ++  schedule-retry
   |=  [action=action:cr job=schedule:cr]
@@ -1254,7 +1303,7 @@
       ==
     ?:  =('cron_list' name.call.request)
       [[%& (list-json:schedule-lib visible hands ~)] ~ state]
-    ?:  %+  lien  `(list @t)`~['cron_remove' 'cron_update' 'cron_delete' 'cron_retry']
+    ?:  %+  lien  `(list @t)`~['cron_remove' 'cron_pause' 'cron_update' 'cron_delete' 'cron_retry']
         |=(name=@t =(name name.call.request))
       =/  id
         (mule |.((slav %uv ((ot:dejs:format ~[id+so:dejs:format]) u.parsed))))
@@ -1265,6 +1314,7 @@
         %-  mule
         |.
         ^-  action:cr
+        ?:  =('cron_pause' name.call.request)  [%pause p.id]
         ?:  =('cron_remove' name.call.request)  [%cancel p.id]
         ?:  =('cron_delete' name.call.request)  [%delete p.id]
         ?:  =('cron_retry' name.call.request)
@@ -1820,7 +1870,7 @@
   ?.  source-live  ~
   =/  owner=?
     ?-  -.source
-      %acp  &(?=(~ (decode:admin client.source)) =(actor.input `our.bowl) (session-admin sid))
+      %acp  &(!(reserved:admin client.source) =(actor.input `our.bowl) (session-admin sid))
       %poke  &(=(ship.source our.bowl) =(actor.input `our.bowl))
         %hand
       ?:  =('tlon' hand.source)  (session-admin sid)
@@ -2605,6 +2655,7 @@
           args.decoded
       ==
     =/  key  (slav %uv ((ot:dejs:format ~[id+so:dejs:format]) fields))
+    ?:  =('harness/cron/pause' method)  [%pause key]
     ?:  =('harness/cron/cancel' method)  [%cancel key]
     ?:  =('harness/cron/delete' method)  [%delete key]
     ?:  =('harness/cron/retry' method)
@@ -2652,7 +2703,8 @@
   =/  event  (event:calendar id next.job)
   =/  input  (input-id:hd run-sid.job event)
   ::  Coalesce downtime to one run and advance the budget in the same Gall
-  ::  transaction as admission. A reload never replays a catch-up backlog.
+  ::  transaction as admission. Advance before hand-call so the run's first
+  ::  request sees last.job = input, and restore job if admission is refused.
   =.  schedules  (~(put by schedules) id (advance:schedule-lib job input now.bowl))
   =/  =action:hh
     ?:  =(%reminder kind.job)
@@ -2661,8 +2713,13 @@
   =/  admitted  (hand-call action)
   =.  state  new.admitted
   ?:  ?=(%| -.result.admitted)
+    =.  schedules  (~(put by schedules) id job)
+    ::  A full ledger is transient: keep the job active without spending its
+    ::  budget or recording an unadmitted input, and let wake-schedules retry.
+    ?:  (capacity-error:hd p.result.admitted)
+      $(pending t.pending, cards (weld cards cards.admitted))
     =^  stopped  state
-      (stop-schedule id (~(got by schedules) id) %paused p.result.admitted)
+      (stop-schedule id job %paused p.result.admitted)
     $(pending t.pending, cards :(weld cards cards.admitted stopped))
   $(pending t.pending, cards (weld cards cards.admitted))
 ::  Keep one wake for the earliest runnable schedule. Busy or overdue jobs
@@ -3046,7 +3103,7 @@
   ^-  (quip card _state)
   ?~  failed  [cards state]
   =/  =wire  wire.i.failed
-  =?  wire  ?=([%models %codex-catalog @ *] wire)  [%models t.t.t.wire]
+  =?  wire  ?=([%models %codex-catalog @ @ *] wire)  [%models t.t.t.t.wire]
   =/  message=@t  error.i.failed
   ?:  ?=([%models @ ~] wire)
     =/  request-id  (slav %ud i.t.wire)
@@ -3153,6 +3210,13 @@
     ==
   [%o (~(put by info) 'check' ?~(verdict ~ u.verdict))]
 ::
+++  renew-logins
+  |=  cards=(list card)
+  ^-  (quip card _state)
+  =/  out  (filter:oauth cards openai-auth provider-keys now.bowl 'openai')
+  =^  renewed  state  (accept-auth out 'openai')
+  =/  out  (filter:oauth renewed xai-auth provider-keys now.bowl 'xai')
+  (accept-auth out 'xai')
 ::  Client ingress: ordered admission belongs here; frame encoding does not.
 ++  handle-acp-update
   |=  update=update:v1:ac
@@ -3208,6 +3272,11 @@
   =*  method  p.u.method-value
   =/  id  (~(get by p.frame) 'id')
   =/  params  (~(get by p.frame) 'params')
+  ::  Administrative calls alone may use names starting with admin--.
+  ?:  &((reserved:admin connection) ?=(~ (decode:admin connection)))
+    ?~  id  `state
+    =/  refusal  'Connection names starting with admin-- are reserved'
+    [~[(acp-error-card:wire-codec connection u.id '-32600' refusal)] state]
   ::  Cancellation also accepts a notification. Every other method needs
   ::  a request ID before it can read or change state.
   ::
@@ -3521,7 +3590,8 @@
   =/  old  (~(get by skills) u.name)
   ?:  =('harness/skill' method)
     ?~  old
-      (acp-fail rpc '-32602' 'Unknown skill')
+      %^  acp-fail  rpc  '-32602'
+      'Unknown skill in the shared library. Use read_skill for built-ins listed this turn.'
     (acp-respond rpc ~ (skill-json:hj u.name u.old))
   =/  expected  (acp-param-string:wire-codec params 'revision')
   ?.  ?&  ?=(^ expected)
@@ -3578,6 +3648,20 @@
   =.  peer-budget-resets  (~(put by peer-budget-resets) u.ship (peer-total u.ship))
   (acp-respond rpc ~ peer-settings)
 ::
+++  admin-credential-refusal  'Provider credentials are owner-only'
+++  admin-header-refusal
+  %+  rap  3
+  :~  'Through harness_admin a header sent without a value keeps its saved value, '
+      'which needs a saved header of that name and an unchanged URL; '
+      'send the value or leave the header out'
+  ==
+::  The URL and headers of a saved model configuration.
+::
+++  saved-headers
+  |=  =config:h
+  ^-  [url=@t headers=(list [name=@t value=@t])]
+  [url headers]:config
+::
 ++  acp-peers-configure
   |=  rpc=acp-request
   ^-  (quip card _state)
@@ -3590,11 +3674,16 @@
   =/  raw-limits  (acp-param-json:wire-codec params 'limits')
   ?.  &(?=(^ raw-grants) ?=(^ raw-config))
     (acp-fail rpc '-32602' 'Expected peer grants and serving configuration')
+  =/  kept=(unit json)
+    ?~  (decode:admin connection)  raw-config
+    (keep-headers:hj u.raw-config (bind peer-base saved-headers))
+  ?~  kept
+    (acp-fail rpc '-32602' admin-header-refusal)
   =/  decoded
     %-  mule
     |.
     :*  (json-grants:peer-policy u.raw-grants)
-        (json-config:peer-policy u.raw-config)
+        (json-config:peer-policy u.kept)
         ?~(raw-limits peer-limits (json-limits:peer-policy u.raw-limits))
     ==
   ?:  ?=(%| -.decoded)
@@ -3613,7 +3702,24 @@
   =+  rpc
   =/  raw  (acp-param-json:wire-codec params 'models')
   ?~  raw  (acp-fail rpc '-32602' 'Expected summary model settings')
-  =/  decoded  (mule |.((json-models:corpus-json u.raw)))
+  ::  Each model keeps the headers saved for it.
+  =/  keep
+    |=  [models=(unit json) key=@t saved=(unit config:h)]
+    ^-  (unit json)
+    ?.  ?=([~ %o *] models)  models
+    =/  value  (~(get by p.u.models) key)
+    ?~  value  models
+    =/  filled  (keep-headers:hj u.value (bind saved saved-headers))
+    ?~  filled  ~
+    `[%o (~(put by p.u.models) key u.filled)]
+  =/  kept=(unit json)
+    ?~  (decode:admin connection)  raw
+    %^  keep  (keep raw 'compaction' compaction.summary-models)
+      'lcm'
+    lcm.summary-models
+  ?~  kept
+    (acp-fail rpc '-32602' admin-header-refusal)
+  =/  decoded  (mule |.((json-models:corpus-json u.kept)))
   ?:  ?=(%| -.decoded)
     (acp-fail rpc '-32602' 'Invalid summary model settings')
   =.  summary-models  p.decoded
@@ -3703,6 +3809,15 @@
     (acp-fail rpc '-32602' p.result)
   (acp-respond rpc ~ p.result)
 ::
+::  A settings read omits the provider key and withholds header values.
+++  admin-config
+  |=  [connection=@t raw=json cfg=config:h]
+  ^-  (unit json)
+  ?~  (decode:admin connection)  `raw
+  ?.  ?=(%o -.raw)  `raw
+  =?  p.raw  !(~(has by p.raw) 'key')  (~(put by p.raw) 'key' [%s ''])
+  (keep-headers:hj raw `(saved-headers cfg))
+::
 ++  acp-defaults-configure
   |=  rpc=acp-request
   ^-  (quip card _state)
@@ -3710,7 +3825,11 @@
   =/  raw  (acp-param-json:wire-codec params 'config')
   ?~  raw
     (acp-fail rpc '-32602' 'Expected config')
-  =/  decoded  (mule |.((json-config:hj u.raw)))
+  =/  kept  (admin-config connection u.raw defaults)
+  ?~  kept  (acp-fail rpc '-32602' admin-header-refusal)
+  =/  decoded  (mule |.((json-config:hj u.kept)))
+  ?:  &(?=(^ (decode:admin connection)) ?=(%& -.decoded) !=('' key.p.decoded))
+    (acp-fail rpc '-32602' admin-credential-refusal)
   ?:  ?=(%| -.decoded)
     (acp-fail rpc '-32602' 'Invalid configuration')
   =^  configured  state  (handle-action [%defaults p.decoded])
@@ -3747,7 +3866,22 @@
   =/  raw  (acp-param-json:wire-codec params 'servers')
   ?~  raw
     (acp-fail rpc '-32602' 'Expected servers')
-  =/  decoded  (mule |.((json-mcp-servers:hj u.raw)))
+  ::  Each entry keeps the headers of the server saved under its id.
+  =/  kept=(unit json)
+    ?~  (decode:admin connection)  raw
+    ?.  ?=([%a *] u.raw)  raw
+    =/  entries=(list (unit json))
+      %+  turn  p.u.raw
+      |=  entry=json
+      ^-  (unit json)
+      =/  id  ?.(?=([%o *] entry) ~ (~(get by p.entry) 'id'))
+      =/  server  ?.(?=([~ %s *] id) ~ (~(get by mcp-servers) p.u.id))
+      (keep-headers:hj entry (bind server |=(=mcp-server:h [url headers]:mcp-server)))
+    ?:  (lien entries |=(entry=(unit json) ?=(~ entry)))  ~
+    `[%a (murn entries |=(entry=(unit json) entry))]
+  ?~  kept
+    (acp-fail rpc '-32602' admin-header-refusal)
+  =/  decoded  (mule |.((json-mcp-servers:hj u.kept)))
   ?:  ?=(%| -.decoded)
     (acp-fail rpc '-32602' 'Invalid MCP configuration')
   =^  configured  state  (handle-action [%mcp-config p.decoded])
@@ -3918,7 +4052,12 @@
     (acp-fail rpc '-32602' 'Expected sessionId and config')
   ?.  (~(has by sessions) u.sid)
     (acp-fail rpc '-32602' 'Unknown session')
-  =/  decoded  (mule |.((json-config:hj u.raw)))
+  =/  cfg  config:(play:hl log:(need-session u.sid))
+  =/  kept  (admin-config connection u.raw cfg)
+  ?~  kept  (acp-fail rpc '-32602' admin-header-refusal)
+  =/  decoded  (mule |.((json-config:hj u.kept)))
+  ?:  &(?=(^ (decode:admin connection)) ?=(%& -.decoded) !=('' key.p.decoded))
+    (acp-fail rpc '-32602' admin-credential-refusal)
   ?:  ?=(%| -.decoded)
     (acp-fail rpc '-32602' 'Invalid configuration')
   ::  The timeout arrives with config JSON and is stored per session.
@@ -3939,6 +4078,8 @@
   |=  rpc=acp-request
   ^-  (quip card _state)
   =+  rpc
+  ?^  (decode:admin connection)
+    (acp-fail rpc '-32602' admin-credential-refusal)
   =/  key  (acp-param-string:wire-codec params 'key')
   =/  provider=@t  (fall (acp-param-string:wire-codec params 'provider') 'openrouter')
   ?~  key
@@ -3962,6 +4103,10 @@
   |=  rpc=acp-request
   ^-  (quip card _state)
   =+  rpc
+  ?:  ?&  ?=(^ (decode:admin connection))
+          !=(`'status' (acp-param-string:wire-codec params 'action'))
+      ==
+    (acp-fail rpc '-32602' admin-credential-refusal)
   =/  attempted
     %-  mule
     |.
@@ -4035,6 +4180,8 @@
   |=  rpc=acp-request
   ^-  (quip card _state)
   =+  rpc
+  ?^  (decode:admin connection)
+    (acp-fail rpc '-32602' 'Session prompting is owner-only')
   =/  sid  (acp-param-string:wire-codec params 'sessionId')
   =/  text  (acp-prompt-text:wire-codec params)
   ?~  sid
@@ -5421,14 +5568,39 @@
     ~[(model-list-card wire credential url)]
   ?:  &(?=(^ codex-catalog) (lth now.bowl expires.u.codex-catalog))
     ~[(codex-card wire url.u.codex-catalog)]
-  (codex-release-cards:auth [%codex-release wire] now.bowl)
+  ~[[%pass [%codex-release wire] %arvo %i %request [%'GET' codex-release-url:auth ~ ~] [0 0]]]
+::
+::  Several sessions in one ACP batch can request the same context. Arm
+::  one timer per lookup at dispatch, when all the event's cards are known.
+::  Picker and chat requests have their own destinations and need replies.
+++  arm-codex-lookups
+  |=  cards=(list card)
+  ^-  [(list card) _codex-refresh]
+  =|  out=(list card)
+  |-
+  ?~  cards  [(flop out) codex-refresh]
+  =/  c  i.cards
+  ?.  ?=([%pass [%codex-release *] %arvo %i %request *] c)
+    $(cards t.cards, out [c out])
+  =/  dest=wire  t.p.c
+  =/  at  (add now.bowl ~s3)
+  ?:  ?&  ?=(^ codex-refresh)
+          =(dest dest.u.codex-refresh)
+          (lth now.bowl at.u.codex-refresh)
+      ==
+    $(cards t.cards)
+  =?  codex-refresh  ?=([%model-context *] dest)  `[dest at]
+  =.  p.c  [%codex-release (snoc dest (scot %da at))]
+  =/  timer=card  [%pass p.c %arvo %b %wait at]
+  $(cards t.cards, out [timer c out])
 ::
 ++  codex-card
   |=  [=wire url=@t]
   ^-  card
   ?>  ?=(^ wire)
   =?  wire  !=(device-models:auth url)
-    [i.wire %codex-catalog (scot %uv (identity:oauth provider-keys 'openai')) t.wire]
+    =/  login  (scot %uv (identity:oauth provider-keys 'openai'))
+    [i.wire %codex-catalog login (scot %uv (sham url)) t.wire]
   (model-list-card wire 'openai-device' url)
 ::
 ++  model-list-card
@@ -5979,7 +6151,7 @@
   =/  parsed  (de:json:html payload)
   ?.  &(?=(^ parsed) ?=(%o -.u.parsed))  `state
   ?.  =(`[%s 'admin-result'] (~(get by p.u.parsed) 'id'))  `state
-  (finish-admin u.ticket payload)
+  (finish-admin u.ticket (en:json:html (withhold-headers:hj u.parsed)))
 ::
 ++  finish-admin
   |=  [ticket=ticket:admin body=@t]

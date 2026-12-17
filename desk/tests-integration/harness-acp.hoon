@@ -1,7 +1,8 @@
 ::  ACP admission and response ordering through the full head. Cards are
 ::  inspected inside the sandbox and never delivered to other agents.
 /-  *harness-store, h=harness, ac=acp
-/+  *test, policy=harness-defaults, hl=harness, j=harness-workspace-json
+/+  *test, policy=harness-defaults, hl=harness, j=harness-workspace-json,
+    admin=harness-admin, hj=harness-json
 /=  head  /app/harness
 |%
 ++  isolated
@@ -110,5 +111,46 @@
       (expect-eq !>(~) !>(pending.view))
       (expect-eq !>(`json`~) !>((need (get:j (snag 0 replies) 'id'))))
       (expect !>(?=(^ (get:j (snag 0 replies) 'result'))))
+  ==
+++  test-admin-settings-retain-headers-and-refuse-owner-only-calls
+  %-  isolated
+  |=  ignored=*
+  =/  s  fixture
+  =.  headers.defaults.s  ~[['x-example' 'fixture-value']]
+  =/  loaded  (~(on-load head bowl) !>(s))
+  =/  cfg  defaults.s(model 'edited-model')
+  =/  params  (pairs:enjs:format ~[['config' (withhold-headers:hj (config-json:hj cfg))]])
+  =/  edit
+    %-  en:json:html
+    %-  pairs:enjs:format
+    :~  ['jsonrpc' %s '2.0']  ['id' %n '1']
+        ['method' %s 'harness/defaults/configure']  ['params' params]
+    ==
+  =/  client  (connection:admin ['s' 1 'call'])
+  =/  =update:v1:ac
+    :*  %messages  client  %agent
+        :~  [1 now:bowl edit]
+            [2 now:bowl '{"jsonrpc":"2.0","id":2,"method":"session/prompt"}']
+            [3 now:bowl '{"jsonrpc":"2.0","id":3,"method":"harness/credential/set"}']
+        ==
+    ==
+  =/  out  (~(on-agent +.loaded bowl) /acp/watch [%fact %acp-update-1 !>(update)])
+  =/  after  !<(state-0 ~(on-save +.out bowl))
+  =/  replies
+    %+  murn  -.out
+    |=  card=card:agent:gall
+    ^-  (unit json)
+    ?.  ?=([%pass [%admin %result ~] %agent * %poke %harness-admin-result *] card)  ~
+    =/  [pass=* wire=* agent=* target=* poke=* mark=* data=vase]  card
+    =/  [name=@t payload=@t]  !<([@t @t] data)
+    (de:json:html payload)
+  =/  refusal
+    |=  index=@ud
+    (string:j (need (get:j (snag index replies) 'error')) 'message')
+  ;:  weld
+      (expect-eq !>(model.cfg) !>(model.defaults.after))
+      (expect-eq !>(headers.cfg) !>(headers.defaults.after))
+      (expect-eq !>('Session prompting is owner-only') !>((refusal 1)))
+      (expect-eq !>('Provider credentials are owner-only') !>((refusal 2)))
   ==
 --

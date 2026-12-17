@@ -58,6 +58,8 @@
     (de:json:html '{"action":"resolve_citation","citation":"/1/group/~lux/test"}')
   =/  members  (read (need (de:json:html '{"action":"list_members","group":"~lux/test"}')))
   =/  groups  (read (need (de:json:html '{"action":"list_groups"}')))
+  =/  rows  (field groups 'items')
+  ?>  ?=([%a [* ~]] rows)
   =/  seats  (field members 'items')
   ?>  ?=([%a [* ~]] seats)
   ;:  weld
@@ -66,6 +68,9 @@
       (expect-eq !>([%n '1']) !>((field direct 'member_count')))
       (expect-eq !>([%s '~nec']) !>((field i.p.seats 'ship')))
       (expect-eq !>([%a ~[[%s 'editors']]]) !>((field i.p.seats 'roles')))
+      (expect-eq !>([%n '1']) !>((field i.p.rows 'member_count')))
+      (expect-eq !>([%b &]) !>((field i.p.rows 'is_admin')))
+      (expect-eq !>([%a ~]) !>((field i.p.rows 'my_roles')))
       (expect-eq !>([%b |]) !>((field groups 'has_more')))
   ==
 ::

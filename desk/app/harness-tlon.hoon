@@ -482,12 +482,16 @@
       =/  found
         %-  mole
         |.
-        =/  before  (argument:history-page (fall params.inbound [%o ~]) 'before')
+        =/  args=json  (fall params.inbound [%o ~])
+        ?>  ?=(%o -.args)
+        ?<  (~(has by p.args) 'next')
+        =/  before  (argument:history-page args 'before')
         =/  hands=state:hh
           ?.  connected  *state:hh
           ledger
         (page:work state hands before)
-      ?~  found  (emit (fail '-32602' 'Invalid work-page cursor'))
+      ?~  found
+        (emit (fail '-32602' 'Invalid work-page cursor. Pass next as before or omit before.'))
       ?>  ?=(%o -.u.found)
       (emit (reply [%o (~(put by p.u.found) 'headConnected' [%b connected])]))
         %'harness/tlon/admission/retry'
@@ -639,8 +643,36 @@
   =/  parsed  (de:json:html args.call.request)
   ?.  ?=([~ %o *] parsed)  (finish-tool id 'error: expected Tlon arguments object')
   =/  action  (~(get by p.u.parsed) 'action')
-  ?:  ?&  ?=([~ %s *] action)
-          ?|  (mutates:~(. notes-tool bowl) p.u.action)
+  ?.  ?=([~ %s *] action)
+    %+  finish-tool
+      id
+    'error: missing required argument "action"; use action help for supported actions'
+  ?:  =('' p.u.action)
+    %+  finish-tool
+      id
+    'error: missing required argument "action"; use action help for supported actions'
+  ?:  ?&  (has:tlon-spec u.parsed 'ship')
+          ?=(~ (mole |.((ship:tlon-spec (required:tlon-spec u.parsed 'ship' 128)))))
+      ==
+    (finish-tool id 'error: invalid_arg(ship) supply a full ship name such as ~sampel-palnet')
+  ?:  ?&  (has:tlon-spec u.parsed 'group')
+          ?=(~ (mole |.((flag:tlon-spec (required:tlon-spec u.parsed 'group' 256)))))
+      ==
+    (finish-tool id 'error: invalid_arg(group) use ~ship/name from list_groups')
+  ?:  ?&  =('create_channel' p.u.action)
+          (has:tlon-spec u.parsed 'readers')
+          !=(`[%s 'notes'] (~(get by p.u.parsed) 'kind'))
+      ==
+    (finish-tool id 'error: only Notes accepts readers at creation')
+  =/  args=(each json @t)
+    ?.  (conversation-read:tlon-spec p.u.action)  &+u.parsed
+    =/  lane  (delivery-lane sid.request)
+    ?~  lane  (read-args:~(. operations bowl) u.parsed p.u.action ~)
+    ?.  &((route-ready sid.request) ?=(^ (lane-grants u.lane ~)))
+      |+'error: the current Tlon conversation is no longer authorized'
+    (read-args:~(. operations bowl) u.parsed p.u.action `to.u.lane)
+  ?:  ?=(%| -.args)  (finish-tool id p.args)
+  ?:  ?&  ?|  (mutates:~(. notes-tool bowl) p.u.action)
               =('migrate_notes' p.u.action)
               =('create_channel' p.u.action)
               =('delete_channel' p.u.action)
@@ -652,8 +684,7 @@
     %+  finish-tool
       id
     'error: another native Notes change is pending; inspect it before starting another Notes change'
-  ?:  ?&  ?=([~ %s *] action)
-          (mutates:~(. hook-tool bowl) p.u.action)
+  ?:  ?&  (mutates:~(. hook-tool bowl) p.u.action)
           %+  lien  ~(val by tool-receipts)
           |=  receipt=tool-receipt:t
           &(=(%sending stage.receipt) (hook-pending body.receipt))
@@ -669,13 +700,19 @@
     %-  mole
     |.
     %^  run:~(. operations bowl)
-      (need (de:json:html args.call.request))
+      p.args
       /tlon-tool/(scot %uv id)
     last-sent
   ?~  built
+    ?.  (known-action:tlon-spec p.u.action)
+      (finish-tool id 'error: invalid_arg(action) unknown Tlon action. Use help to list topics.')
     %+  finish-tool
       id
-    'error: invalid Tlon action, arguments or unavailable native state; use action help for supported arguments and list_groups/list_channels for exact IDs'
+    %+  rap  3
+    :~  'error: invalid arguments or unavailable native state for action "'
+        p.u.action
+        '"; use action help for supported arguments and list_groups/list_channels for exact IDs'
+    ==
   ?~  effect.u.built  (finish-tool id (clip:ht body.u.built 24.000))
   =/  receipt  (~(got by tool-receipts) id)
   =.  tool-receipts  (~(put by tool-receipts) id receipt(body body.u.built))
@@ -798,24 +835,35 @@
   (finish-tool id body)
 ::
 ++  stop-upload
-  |=  id=@uv
+  |=  [id=@uv reason=@t]
   ^+  cor
   =/  pending  (~(get by uploads) id)
   ?~  pending  cor
   =.  cor  (emit [%pass /media/(scot %uv id)/[stage.u.pending] %arvo %i %cancel-request ~])
-  (end-upload id)
+  (end-upload id reason)
 ::
 ++  end-upload
-  |=  id=@uv
+  |=  [id=@uv reason=@t]
   ^+  cor
   =/  pending  (~(get by uploads) id)
   ?~  pending  cor
   ::  Fetching has no upload effect. A grant or PUT can already be accepted.
   =/  body
-    ?:  =(%fetch stage.u.pending)  'failed: image download retired before any upload was dispatched'
-    ?:  =(%grant stage.u.pending)
-      'uncertain: hosted upload-URL request was retired; no image PUT was sent, but allocation may have occurred; do not automatically repeat this action'
-    'uncertain: upload was dispatched but its acceptance is not known; do not automatically repeat this action'
+    ?:  =(%fetch stage.u.pending)
+      (rap 3 'failed: download stopped before any upload was dispatched (' reason ')' ~)
+    %+  rap  3
+    :~  'uncertain: '
+        ?:  =(%grant stage.u.pending)
+          %:  rap
+            3
+            'hosted upload-URL request ('
+            reason
+            '). no image PUT was sent, but allocation may have occurred'
+            ~
+          ==
+        (rap 3 'upload was dispatched but acceptance is unknown (' reason ')' ~)
+        '. Do not automatically repeat this action.'
+    ==
   =.  cor  (close-upload id body)
   ?:  =(%fetch stage.u.pending)  cor
   =/  receipt  (~(get by tool-receipts) id)
@@ -826,18 +874,18 @@
   ^+  cor
   %+  roll  ~(tap by uploads)
   |=  [[id=@uv pending=upload:t] engine=_cor]
-  (stop-upload:engine id)
+  (stop-upload:engine id 'Tlon hand reloaded')
 ::
 ++  poll-uploads
   ^+  cor
   %+  roll  ~(tap by uploads)
   |=  [[id=@uv pending=upload:t] engine=_cor]
   =/  receipt  (~(get by tool-receipts.engine) id)
-  ?.  ?&  ?=(^ receipt)
-          (upload-authorized:engine id)
-          (lth now.bowl (add at.u.receipt ~m1))
-      ==
-    (stop-upload:engine id)
+  ?~  receipt  (stop-upload:engine id 'missing tool receipt')
+  ?.  (upload-authorized:engine id)
+    (stop-upload:engine id 'upload no longer authorized')
+  ?:  (gte now.bowl (add at.u.receipt ~m1))
+    (stop-upload:engine id 'one-minute deadline expired')
   engine
 ::
 ++  start-upload
@@ -972,22 +1020,25 @@
   ?~  pending  cor
   ::  Replies from a retired stage cannot advance the current upload.
   ?.  =(phase stage.u.pending)  cor
-  ?:  ?=(%cancel -.response)  (end-upload id)
+  ?:  ?=(%cancel -.response)  (end-upload id 'HTTP request cancelled')
   ?:  ?=(%progress -.response)
     =/  limit  ?:(=(%fetch phase) 8.388.608 16.384)
     ?:  ?|  (gth bytes-read.response limit)
             ?~(expected-size.response | (gth u.expected-size.response limit))
         ==
-      (stop-upload id)
+      (stop-upload id 'response exceeded size limit')
     cor
+  ::  Report only the status. A response may contain a signed URL.
+  =/  code  status-code.response-header.response
+  =/  http-status  (cat 3 'HTTP ' (scot %ud code))
   ?:  =(%fetch phase)
-    ?.  (upload-authorized id)  (stop-upload id)
+    ?.  (upload-authorized id)  (stop-upload id 'upload no longer authorized')
     ?.  ?&  =(200 status-code.response-header.response)
             ?=(^ full-file.response)
         ==
       %+  close-upload
         id
-      'failed: image source did not return HTTP 200 with a body (redirects are not followed); no upload was sent'
+      (cat 3 'failed: no usable file body. No upload was sent. Source returned ' http-status)
     =/  receipt  (~(got by tool-receipts) id)
     =/  args  (need (de:json:html args.call.request.receipt))
     =/  general  &(?=(%o -.args) =(`[%s 'upload_file'] (~(get by p.args) 'action')))
@@ -1004,7 +1055,7 @@
     =/  key  (rap 3 (scot %p our.bowl) '/harness-' (scot %uv id) '.' extension ~)
     (put-upload id u.pending(stage %put, key key, mime u.mime, bytes data.u.full-file.response))
   ?:  =(%grant phase)
-    ?:  (gte status-code.response-header.response 500)  (end-upload id)
+    ?:  (gte code 500)  (end-upload id http-status)
     ?.  (upload-authorized id)
       %+  close-upload
         id
@@ -1016,10 +1067,10 @@
       'failed: storage configuration or hosting identity changed; no image PUT was sent'
     =/  target  (mole |.((hosted-response:media-lib response)))
     ?~  target
-      ?:  =(200 status-code.response-header.response)  (end-upload id)
+      ?:  =(200 code)  (end-upload id 'HTTP 200 without a usable signed URL')
       %+  close-upload
         id
-      'failed: hosting did not return a usable upload URL; no image PUT was sent; check hosting identity, quota and availability'
+      (cat 3 'failed: no upload URL was granted. No PUT was sent. Hosting returned ' http-status)
     ::  Persist the PUT stage before dispatching the signed request.
     =/  updated  u.pending(stage %hosted-put, public-url public-url.u.target)
     =.  uploads  (~(put by uploads) id updated)
@@ -1036,10 +1087,10 @@
   ::  Only an explicit ACL rejection permits a second PUT without the ACL.
   ?:  &(=(%put phase) (acl-rejected:media-lib response))
     (put-upload id u.pending(stage %put-no-acl))
-  ?:  (gte status-code.response-header.response 500)  (end-upload id)
+  ?:  (gte code 500)  (end-upload id http-status)
   %+  close-upload
     id
-  'failed: storage rejected the upload; inspect the owner storage configuration, bucket access and ACL policy'
+  (cat 3 'failed: storage rejected the upload. Check bucket access. Storage returned ' http-status)
 ::
 ++  scheduled
   |=  sid=@t
@@ -1233,7 +1284,7 @@
     |=  [[id=@uv pending=upload:t] engine=_cor]
     =/  receipt  (~(get by tool-receipts.engine) id)
     ?.  &(?=(^ receipt) (~(has in affected) sid.request.u.receipt))  engine
-    (stop-upload:engine id)
+    (stop-upload:engine id 'permissions changed')
   =.  policy  updated-policy
   =.  sibling-moon-owners  siblings
   =?  sibling-owner-after  sibling-change  now.bowl

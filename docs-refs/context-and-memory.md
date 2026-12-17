@@ -99,7 +99,10 @@ credentials. Only a numeric `major.minor.patch` value can become the
 `client_version` on the fixed ChatGPT catalog URL. Model selection and capacity
 refresh share the result for six hours in memory. A three-second timeout or
 invalid release response selects the built-in version. If ChatGPT rejects a
-discovered version, the ship tries the built-in version once.
+discovered version, the ship tries the built-in version once. Concurrent
+capacity refreshes for the same login share a lookup and timer. Only a
+client-version rejection changes the cached version. Quota, login and service
+errors leave the cache intact.
 
 Anthropic turns, including Anthropic models on OpenRouter, mark the system
 instructions and reusable history for ephemeral prompt caching. Recalled

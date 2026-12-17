@@ -157,6 +157,9 @@ read bodies; **Search content** uses the separate indexed corpus methods below.
 - `harness/hand`
 - `harness/cron` — optional `{binding}`; shared jobs across hands.
 - `harness/cron/add` — `{id, binding, actor, kind, args}`; idempotent bounded job creation.
+- `harness/cron/pause` — `{id}` pauses active work and returns its row.
+- `harness/cron/edit` — `{id, revision, args}` edits timing and content. To
+  resume a stopped job with its remaining runs, pass `{"enabled":true}` as `args`.
 - `harness/cron/cancel` — `{id}`; stops future work, not dispatched effects.
 - `harness/cron/clear` — `{id}`; removes settled schedule records, retaining evidence.
 
@@ -243,6 +246,15 @@ is not an admission check: identical prompts are legitimate distinct inputs.
 `harness/session/fork` takes `sessionId`, a new unused `name`, and `eventCount`
 from a tool-free completed assistant reply. It returns the child `sessionId`.
 The child retains that prefix and records its origin without replaying effects.
+
+## Administrative connections
+
+Harness reserves connection names beginning with `admin--` for internal
+administrative calls. They cannot prompt a session, set provider credentials
+or change a login. The administrative tool shows header names with `set: true`.
+When resubmitting a setting, omit the header value to keep the saved value
+for that name at the same URL. Repeated names match in order. A change of
+URL requires an explicit value or removal of the header.
 
 ## Provider authentication
 
