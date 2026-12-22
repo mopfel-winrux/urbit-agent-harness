@@ -85,43 +85,43 @@
   ?.  ?=([[@ %& *] ~] rows)  ~
   `+.+.i.rows
 ::
+::  +lookup: a live message in .to. A reaction can also target the
+::  thread's own parent, which history returns alongside its replies.
+::
 ++  lookup
-  |=  [args=json to=destination:t]
+  |=  [allow-parent=? args=json to=destination:t]
   ^-  (each message:hp @t)
   =/  raw  (required:spec args 'message_id' 256)
-  =/  absent  ?~(parent.to 'that post' 'the post that reply belongs to')
+  =/  absent
+    |=  parent=(unit *)
+    ?~(parent 'that post' 'the post that reply belongs to')
   ?-  -.to
       %dm
     =/  id  (dm-id:spec raw)
+    =?  parent.to  &(allow-parent =(`id parent.to))  ~
     =/  post  (find-dm-post who.to (fall parent.to id))
-    ?~  post  [%| absent]
+    ?~  post  [%| (absent parent.to)]
     ?~  parent.to  [%& (dm-post:hp u.post)]
     =/  reply  (find-dm-reply u.post id)
     ?~  reply  [%| 'that reply']
     [%& (dm-reply:hp u.reply)]
       %channel
     =/  id  (timestamp:spec raw)
+    =?  parent.to  &(allow-parent =(`id parent.to))  ~
     =/  post  (find-post nest.to (fall parent.to id))
-    ?~  post  [%| absent]
+    ?~  post  [%| (absent parent.to)]
     ?~  parent.to
       :-  %&
-      %:  make-message:hp
+      %:  make-message-blob:hp
         (scot %da id)
         author:+.+.u.post
         sent:+.+.u.post
         content:+.+.u.post
-
+        blob:+.+.u.post
       ==
     =/  reply  (find-reply nest.to u.parent.to id)
     ?~  reply  [%| 'that reply']
-    :-  %&
-    %:  make-message:hp
-      (scot %da id)
-      author:+.+.u.reply
-      sent:+.+.u.reply
-      content:+.+.u.reply
-
-    ==
+    [%& (channel-reply:hp u.reply)]
   ==
 ::
 ++  get
@@ -129,7 +129,7 @@
   ^-  message:hp
   =/  to  (destination:spec args)
   ?>  (available:~(. conversation bowl) to)
-  =/  found  (lookup args to)
+  =/  found  (lookup | args to)
   ?>  ?=(%& -.found)
   p.found
 ::
@@ -188,14 +188,14 @@
       =/  id  (timestamp:spec id.focus)
       ?^  parent.to
         =/  prefix=path
-          (channel-replies:read-path %v4 nest.to u.parent.to)
-        =/  older=replies:v9:dv
-          .^(replies:v9:dv %gx (weld prefix /older/(scot %ud +(id))/6/channel-replies-4))
-        =/  newer=replies:v9:dv
-          .^(replies:v9:dv %gx (weld prefix /newer/(scot %ud id)/5/channel-replies-4))
-        =/  rows  (weld (tap:on-replies:v9:dv older) (tap:on-replies:v9:dv newer))
+          (channel-replies:read-path %v5 nest.to u.parent.to)
+        =/  older=replies:v10:dv
+          .^(replies:v10:dv %gx (weld prefix /older/(scot %ud +(id))/6/channel-replies-5))
+        =/  newer=replies:v10:dv
+          .^(replies:v10:dv %gx (weld prefix /newer/(scot %ud id)/5/channel-replies-5))
+        =/  rows  (weld (tap:on-replies:v10:dv older) (tap:on-replies:v10:dv newer))
         %+  murn  rows
-        |=  [at=@da value=(may:v9:dv reply:v9:dv)]
+        |=  [at=@da value=(may:v10:dv reply:v10:dv)]
         ?:  ?=(%| -.value)  ~
         `(channel-reply:hp +.value)
       =/  page=paged-posts:v9:dv

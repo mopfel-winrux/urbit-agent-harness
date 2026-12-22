@@ -17,7 +17,7 @@
   =.  src.bowl  ~zod
   =.  dap.bowl  %harness
   =.  now.bowl  ~2026.10.1
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =/  config  builtin-config:defaults
   =.  tools.config  ~[%skills %skill-write %author %web %code]
   =/  calls=(list tool-call:h)
@@ -42,7 +42,7 @@
   =/  loaded  (~(on-load head bowl) !>(saved))
   =/  result
     (~(on-poke +.loaded bowl) %harness-action !>(`action:h`[%retry 'batch']))
-  =/  after  !<(state-0 ~(on-save +.result bowl))
+  =/  after  !<(current-state ~(on-save +.result bowl))
   =/  session  (~(got by sessions.after) 'batch')
   =/  completed
     %+  murn  (flop log.session)

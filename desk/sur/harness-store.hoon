@@ -8,8 +8,12 @@
 /-  hosted=harness-hosted
 /-  runner=harness-runner, memory=harness-memory
 |%
-+$  state-0
-  $:  %0
++$  current-state
+  $:  %1
+      model-defaults=model-contexts:h
+      model-overrides=(set @t)
+      long-contexts=(set @t)
+      schedule-checkpoints=(map @t (unit [checked=@da report=@t]))
       knowledge=state:memory
       model-contexts=model-contexts:h
       runners=state:runner

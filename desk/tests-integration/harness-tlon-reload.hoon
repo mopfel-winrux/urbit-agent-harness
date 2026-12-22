@@ -6,20 +6,20 @@
 |%
 ++  load
   |=  saved=vase
-  ^-  [(list card:agent:gall) state-2:t]
+  ^-  [(list card:agent:gall) state-3:t]
   =/  attempt
     |.
     =/  =bowl:gall  *bowl:gall
     =.  now.bowl  ~2026.9.6
     =/  out  (~(on-load adapter bowl) saved)
-    [-.out !<(state-2:t ~(on-save +.out bowl))]
+    [-.out !<(state-3:t ~(on-save +.out bowl))]
   =/  out  (mink [attempt %9 2 %0 1] |=([* *] ``%.n))
   ?>  ?=(%0 -.out)
-  ;;([(list card:agent:gall) state-2:t] product.out)
+  ;;([(list card:agent:gall) state-3:t] product.out)
 ++  reload
   |=  phase=?(%fetch %put %grant %hosted-put)
-  ^-  state-2:t
-  =/  state=state-2:t  *state-2:t
+  ^-  state-3:t
+  =/  state=state-3:t  *state-3:t
   =.  uploads.state
     %-  my
     :~  :*  0v1

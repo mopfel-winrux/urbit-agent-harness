@@ -12,8 +12,8 @@
   ;;(tang product.out)
 ++  fixture
   |=  other=@p
-  ^-  state-0
-  =/  saved=state-0  *state-0
+  ^-  current-state
+  =/  saved=current-state  *current-state
   =.  saved  saved(defaults builtin-config:defaults, local-mcp-seen 1, welcome-seen 1)
   =.  provider-keys.saved  (my ~[['openai-device' 'fixture-subscription']])
   =.  peers.saved  (my ~[[other [~[%workspace %peers] ~ 0 ~]]])
@@ -37,7 +37,7 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-a2a-0
     !>(`a2a:h`[%ask 0v1 %text 'Complete the supplied home task.'])
-  =/  next  !<(state-0 ~(on-save +.received bowl))
+  =/  next  !<(current-state ~(on-save +.received bowl))
   =/  v  (play:hl log:(~(got by sessions.next) 'peer--~nec'))
   %-  zing
   %+  turn
@@ -56,17 +56,17 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-a2a-0
     !>(`a2a:h`[%ask 0v1 %text 'Finish this task.'])
-  =/  before  !<(state-0 ~(on-save +.first bowl))
+  =/  before  !<(current-state ~(on-save +.first bowl))
   =/  duplicate
     %+  ~(on-poke +.first bowl)
       %harness-a2a-0
     !>(`a2a:h`[%ask 0v1 %text 'Finish this task.'])
-  =/  repeated  !<(state-0 ~(on-save +.duplicate bowl))
+  =/  repeated  !<(current-state ~(on-save +.duplicate bowl))
   =/  overlap
     %+  ~(on-poke +.duplicate bowl)
       %harness-a2a-0
     !>(`a2a:h`[%ask 0v2 %text 'Another assignment must not replace active work.'])
-  =/  rejected  !<(state-0 ~(on-save +.overlap bowl))
+  =/  rejected  !<(current-state ~(on-save +.overlap bowl))
   ;:  weld
       (expect-eq !>(sessions.before) !>(sessions.repeated))
       (expect-eq !>(sessions.before) !>(sessions.rejected))
@@ -167,8 +167,8 @@
       (expect-eq !>(~) !>((invoke '{"ship":"~nec","prompt":"Check","task":""}')))
   ==
 ++  receive
-  |=  [saved=state-0 our=@p source=@p id=@uv action=@t args=@t revoke=?]
-  ^-  state-0
+  |=  [saved=current-state our=@p source=@p id=@uv action=@t args=@t revoke=?]
+  ^-  current-state
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our our, src source, now ~2026.9.14)
   =/  loaded  (~(on-load head bowl) !>(saved))
@@ -177,7 +177,7 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-rpc-0
     !>(`peer-rpc:h`[%invoke id now.bowl 'workspace' arguments])
-  =/  pending  !<(state-0 ~(on-save +.admitted bowl))
+  =/  pending  !<(current-state ~(on-save +.admitted bowl))
   =/  sid  (cat 3 'peer-tool--' (scot %p source))
   ?.  (~(has by peer-active.pending) sid)  pending
   =?  pending  revoke  pending(peers ~)
@@ -187,7 +187,7 @@
         [(call-id:rpc id now.bowl) 'workspace' arguments]
     ==
   =/  executed  (~(on-poke +.resumed bowl(src our)) %harness-tool !>(req))
-  !<(state-0 ~(on-save +.executed bowl))
+  !<(current-state ~(on-save +.executed bowl))
 ++  test-trusted-peers-claim-and-complete-home-tasks-in-both-directions
   %-  isolated
   |=  ignored=*
@@ -304,8 +304,8 @@
       (expect-eq !>(peer-receipts.first) !>(peer-receipts.changed))
   ==
 ++  outgoing
-  |=  [saved=state-0 name=@t args=@t act=action:h]
-  ^-  state-0
+  |=  [saved=current-state name=@t args=@t act=action:h]
+  ^-  current-state
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.9.14)
   =/  cfg  defaults.saved(tools ~[%peers])
@@ -324,7 +324,7 @@
     ==
   =/  loaded  (~(on-load head bowl) !>(saved))
   =/  out  (~(on-poke +.loaded bowl) %harness-effect !>(`effect:h`[1 act]))
-  !<(state-0 ~(on-save +.out bowl))
+  !<(current-state ~(on-save +.out bowl))
 ++  test-outgoing-work-needs-reciprocal-grants-but-discovery-does-not
   %-  isolated
   |=  ignored=*
@@ -386,7 +386,7 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-rpc-0
     !>(`peer-rpc:h`[%result id [%& 'Remote response']])
-  =/  settled  !<(state-0 ~(on-save +.response bowl))
+  =/  settled  !<(current-state ~(on-save +.response bowl))
   =/  replies
     %+  murn
       log:(~(got by sessions.settled) 'coordinator')
@@ -417,7 +417,7 @@
     %+  ~(on-arvo +.loaded bowl)
       `wire`[%a2a-timeout (scot %uv id) ~]
     [%behn %wake ~]
-  =/  next  !<(state-0 ~(on-save +.out bowl))
+  =/  next  !<(current-state ~(on-save +.out bowl))
   =/  replies
     %+  murn
       log:(~(got by sessions.next) 'coordinator')

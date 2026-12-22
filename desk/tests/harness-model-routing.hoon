@@ -81,4 +81,19 @@
       (expect-eq !>(1.000.000) !>(max-context:(resolve:context cfg(model 'b') keys updated)))
       (expect-eq !>(updated) !>((remember:context updated keys 'openrouter' ~)))
   ==
+++  test-working-window-honors-route-preference-and-never-exceeds-capacity
+  =/  keys  (my ~[['openrouter' 'fixture-key']])
+  =/  cfg  builtin-config:policy
+  =.  cfg
+    cfg(url 'https://openrouter.ai/api/v1/chat/completions', model 'large', max-context 872.000)
+  =/  preferred  (remember:context ~ keys 'openrouter' (my ~[['large' 196.000]]))
+  =/  rotated  (~(put by keys) 'openrouter' 'other')
+  ;:  weld
+      (expect-eq !>(196.000) !>((working:context cfg keys preferred |)))
+      (expect-eq !>(272.000) !>((working:context cfg rotated preferred |)))
+      (expect-eq !>(872.000) !>((working:context cfg keys preferred &)))
+      %+  expect-eq  !>(872.000)
+      !>((working:context cfg(url 'connected://laptop') keys preferred |))
+      (expect-eq !>(32.000) !>((working:context cfg(max-context 32.000) keys preferred |)))
+  ==
 --

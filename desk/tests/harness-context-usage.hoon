@@ -24,6 +24,29 @@
           ?=([~ %compact ~] (next:hs v ~ history))
           ?=([~ %compact ~] next.inspected)
       ==
+++  test-working-window-compacts-before-the-provider-ceiling
+  =/  log=(list event:h)
+    :~  [%input-admitted [%user 'Continue']]
+        [%llm-completed 2 %stop [250.000 20] [%assistant 'Done' ~]]
+        [%llm-routed 2 config]
+        [%llm-requested 2 %turn]
+        [%input-admitted [%user 'Start']]
+        [%config-replaced config]
+    ==
+  =/  v  (play:hl log)
+  %-  expect
+  !>  ?&  =(240.704 (input-budget:ctx 272.000))
+          ?=([~ %compact ~] (next-within:hs v ~ log 272.000))
+          ?=([~ %turn ~] (next-within:hs v ~ log 872.000))
+      ==
+++  test-fresh-input-can-exceed-the-target-within-the-provider-budget
+  =/  log=(list event:h)
+    ~[[%input-admitted [%user 'Hello']] [%config-replaced config]]
+  =/  v  (play:hl log)
+  %-  expect
+  !>  ?&  ?=([~ %turn ~] (next-within:hs v ~ log 1))
+          ?=([~ %compact ~] (next-within:hs v(max-context.config 1) ~ log 1))
+      ==
 ++  test-measurement-matches-the-request-boundary
   (expect-eq !>(`[at=3 usage=`usage:h`[900.146 367]]) !>((reported-usage:hp history config)))
 ++  test-growth-reserves-new-items-and-current-request-overhead

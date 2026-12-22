@@ -25,7 +25,7 @@
   ::  Public Eyre requests are not delivered as the owner.
   =.  src.bowl  ~nec
   =.  now.bowl  now
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  workspace.saved  fixture:seed
   =.  project-clients.saved  issued:seed
   =.  book.workspace-notes.saved  `[~zod %fixture]
@@ -33,9 +33,9 @@
     %-  my
     ~[['document' [42 ~ ~]] ['private' [100 ~ ~]] ['other-document' [99 ~ ~]]]
   =/  loaded  (~(on-load head bowl) !>(saved))
-  =/  before  !<(state-0 ~(on-save +.loaded bowl))
+  =/  before  !<(current-state ~(on-save +.loaded bowl))
   =/  response  (~(on-poke +.loaded bowl) %handle-http-request !>([`@ta`%client-fixture req]))
-  =/  after  !<(state-0 ~(on-save +.response bowl))
+  =/  after  !<(current-state ~(on-save +.response bowl))
   =/  headers
     %+  murn  -.response
     |=  card=card:agent:gall
@@ -159,10 +159,10 @@
   =.  our.bowl  ~zod
   =.  src.bowl  ~zod
   =.  now.bowl  ~2026.9.14
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  workspace.saved  fixture:seed
   =/  loaded  (~(on-load head bowl) !>(saved))
-  =/  before  !<(state-0 ~(on-save +.loaded bowl))
+  =/  before  !<(current-state ~(on-save +.loaded bowl))
   =/  params
     %-  pairs:enjs:format
     ~[['action' %s 'client-create'] ['args' (args:seed 'new-key' key:seed 1)]]
@@ -172,7 +172,7 @@
     ~[['jsonrpc' %s '2.0'] ['id' %n '1'] ['method' %s 'harness/workspace'] ['params' params]]
   =/  =update:v1:ac  [%messages connection %agent ~[[1 now.bowl frame]]]
   =/  response  (~(on-agent +.loaded bowl) /acp/watch [%fact %acp-update-1 !>(update)])
-  =/  after  !<(state-0 ~(on-save +.response bowl))
+  =/  after  !<(current-state ~(on-save +.response bowl))
   =/  owner  ?=(~ (decode:admin connection))
   ;:  weld
       (expect-eq !>(?:(owner 1 0)) !>(~(wyt by project-clients.after)))

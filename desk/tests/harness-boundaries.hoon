@@ -8,7 +8,7 @@
     ht=harness-tools, hl=harness
 |%
 ++  test-openai-endpoint-migration-preserves-auth-and-transcripts
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =/  cfg  builtin-config:policy
   =.  cfg  cfg(url 'https://api.openai.com/v1/chat/completions', model 'gpt-6-luna')
   =.  defaults.saved  cfg
@@ -53,7 +53,7 @@
 ++  test-rehearsal-does-not-add-read-authority
   (expect-eq !>(`(list term)`~) !>((rehearsal-tools:ht ~[%web %mcp])))
 ++  test-current-store-load-is-an-identity
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  peer-budget-resets.saved  (my ~[[~nec 1.234]])
   =.  defaults.saved  builtin-config:policy
   =.  provider-keys.saved  (my ~[['fixture' 'test-secret']])
@@ -62,19 +62,28 @@
   =.  sessions.saved  (my ~[['fixture' [~[[%config-replaced defaults.saved]] 37]]])
   (expect-eq !>(saved) !>((load:storage !>(saved))))
 ++  test-current-store-retains-workspace-evidence
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  writes.workspace.saved  7
   =.  projects.workspace.saved  (my ~[['fixture' ['Keep project' '' 2 ~ |]]])
   =.  project-clients.saved
     (my ~[['retained' ['fixture' 'Revoked fixture' 0x123 ~2026.9.12 ~2026.9.13 `~2026.9.12]]])
   (expect-eq !>(saved) !>((load:storage !>(saved))))
+++  test-context-upgrade-preserves-session-data-and-schedule-history
+  =/  old  *state-0:storage
+  =.  sessions.old  (my ~[['kept' [~ 42]]])
+  =/  loaded  (load:storage !>(old))
+  ;:  weld
+      (expect-eq !>(sessions.old) !>(sessions.loaded))
+      (expect-eq !>(~) !>(schedule-checkpoints.loaded))
+      (expect-eq !>(loaded) !>((load:storage !>(loaded))))
+  ==
 ++  test-store-rejects-an-invalid-version
-  =/  saved  *state-0
-  (expect-fail |.((load:storage !>([%1 +.saved]))))
+  =/  saved  *current-state
+  (expect-fail |.((load:storage !>([%2 +.saved]))))
 ++  test-store-rejects-a-malformed-envelope
   (expect-fail |.((load:storage !>([%0 ~]))))
 ++  test-current-store-retains-work-confirmations-and-owner-grants
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  owners.work-controls.saved  (sy ~[['binding' 'alice']])
   =.  requests.work-controls.saved
     %-  my
@@ -86,7 +95,7 @@
     ==
   (expect-eq !>(saved) !>((load:storage !>(saved))))
 ++  test-saved-tool-policy-is-not-replaced-by-bootstrap-defaults
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =/  cfg  builtin-config:policy
   =.  defaults.saved  cfg(tools ~[%author %skill-write [%mcp 'calendar']])
   =.  sessions.saved  (my ~[['fixture' [~[[%config-replaced defaults.saved]] 0]]])
@@ -134,19 +143,21 @@
   ==
 ++  test-provider-catalog-retains-context-metadata
   =/  jon  (need (de:json:html '{"data":[{"id":"fixture","context_length":12345}]}'))
-  (expect-eq !>(`(list model-info:hp)`~[['fixture' `12.345]]) !>((parse-model-list:hp jon)))
-++  test-provider-catalog-uses-supported-maximum-not-default-working-window
+  (expect-eq !>(`(list model-info:hp)`~[['fixture' `12.345 ~]]) !>((parse-model-list:hp jon)))
+++  test-provider-catalog-retains-both-working-window-and-maximum
   =/  jon
     %-  need
     %-  de:json:html
     '{"models":[{"slug":"gpt-6-luna","context_window":272000,"max_context_window":872000}]}'
-  (expect-eq !>(`(list model-info:hp)`~[['gpt-6-luna' `872.000]]) !>((parse-model-list:hp jon)))
+  %+  expect-eq
+    !>(`(list model-info:hp)`~[['gpt-6-luna' `872.000 `272.000]])
+  !>((parse-model-list:hp jon))
 ++  test-invalid-maximum-does-not-hide-valid-context-metadata
   =/  jon
     %-  need
     %-  de:json:html
     '{"data":[{"id":"zero","context_length":12345,"max_context_window":0},{"id":"null","context_window":12345,"max_context_window":null}]}'
   %+  expect-eq
-    !>(`(list model-info:hp)`~[['zero' `12.345] ['null' `12.345]])
+    !>(`(list model-info:hp)`~[['zero' `12.345 ~] ['null' `12.345 `12.345]])
   !>((parse-model-list:hp jon))
 --

@@ -58,7 +58,15 @@
       wake=(unit @da)
       error=@t
   ==
++$  state-2  $_  [%2 lens=*lens-sync =>(*state-1 +)]
 ++  load
+  |=  old=vase
+  ^-  state-3
+  ?>  ?=(^ q.old)
+  ?:  =(%3 -.q.old)  !<(state-3 old)
+  [%3 ~ +:(before-proofs old)]
+::
+++  before-proofs
   |=  old=vase
   ^-  state-2
   ?>  ?=(^ q.old)

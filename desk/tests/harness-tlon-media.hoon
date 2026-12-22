@@ -1,6 +1,12 @@
 /-  t=harness-tlon
 /+  *test, m=harness-tlon-media, p=harness-tlon-policy
 |%
+++  test-conversation-upload-keeps-image-validation
+  =/  args  (pairs:enjs:format ~[['action' %s 'upload_file']])
+  ;:  weld
+      (expect-eq !>(%file) !>((upload-kind:m 'tlon' args)))
+      (expect-eq !>(%image) !>((upload-kind:m 'upload_image' args)))
+  ==
 ++  test-native-download-has-no-secret-or-body
   =/  url  'https://www.python.org/static/img/python-logo.png'
   =/  req  (download-request:m url)

@@ -17,8 +17,8 @@
   value(our ~zod, src ~zod, now ~2026.10.1)
 ::
 ++  fixture
-  ^-  state-0
-  =/  saved  *state-0
+  ^-  current-state
+  =/  saved  *current-state
   saved(defaults builtin-config:policy, local-mcp-seen 1)
 ::
 ++  frames
@@ -52,7 +52,7 @@
     %+  ~(on-agent +.loaded bowl)
       /acp/watch
     [%fact %acp-update-1 !>(update)]
-  =/  saved  !<(state-0 ~(on-save +.admitted bowl))
+  =/  saved  !<(current-state ~(on-save +.admitted bowl))
   =/  replies  (frames -.admitted)
   ?>  =(4 (lent replies))
   =/  replayed
@@ -102,7 +102,7 @@
     %+  ~(on-agent +.loaded bowl)
       /acp/watch
     [%fact %acp-update-1 !>(update)]
-  =/  after  !<(state-0 ~(on-save +.cancelled bowl))
+  =/  after  !<(current-state ~(on-save +.cancelled bowl))
   =/  replies  (frames -.cancelled)
   ?>  =(1 (lent replies))
   =/  view  (play:hl log:(~(got by sessions.after) 'alpha'))
@@ -135,7 +135,7 @@
         ==
     ==
   =/  out  (~(on-agent +.loaded bowl) /acp/watch [%fact %acp-update-1 !>(update)])
-  =/  after  !<(state-0 ~(on-save +.out bowl))
+  =/  after  !<(current-state ~(on-save +.out bowl))
   =/  replies
     %+  murn  -.out
     |=  card=card:agent:gall

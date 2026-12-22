@@ -23,6 +23,8 @@
     (put:w next 'name' [%s name])
   =/  hint
     ?:  =('' name)
+      ?:  ?=(^ (get:w input 'server'))
+        'Use describe_mcp_tool with server, name and this cursor for the full input schema. Use next as arguments for another page.'
       'Use the discovery tool with name and this cursor for the full description and inputSchema before calling. Use next as arguments for another page.'
     ?:  =(~ selected)
       'No matching tool on this page; follow next if present.'

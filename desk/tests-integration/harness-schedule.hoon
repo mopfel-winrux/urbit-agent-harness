@@ -21,8 +21,8 @@
     ==
   (create:schedule act ['fixture-chat' 'room' 'source' ~['alice'] &] ~ ~2026.9.9)
 ++  fixture
-  ^-  state-0
-  =/  s=state-0  *state-0
+  ^-  current-state
+  =/  s=current-state  *current-state
   =/  cfg  builtin-config:defaults
   =.  defaults.s  cfg(tools ~)
   =.  sessions.s
@@ -58,7 +58,7 @@
     ==
   =/  =update:v1:ac  [%messages 'fixture' %agent ~[[1 ~2026.9.9 payload]]]
   =/  out  (~(on-agent +.loaded bowl) /acp/watch [%fact %acp-update-1 !>(update)])
-  =/  next  !<(state-0 ~(on-save +.out bowl))
+  =/  next  !<(current-state ~(on-save +.out bowl))
   ;:  weld
       (expect !>(!(~(has by sessions.next) sid)))
       (expect-eq !>(%cancelled) !>(state:(~(got by schedules.next) 0v1)))
@@ -90,7 +90,7 @@
   =.  queue.hands.s  ~[0v2]
   =/  loaded  (~(on-load head bowl) !>(s))
   =/  out  (~(on-poke +.loaded bowl) %harness-action !>(`action:h`[%delete 'source']))
-  =/  next  !<(state-0 ~(on-save +.out bowl))
+  =/  next  !<(current-state ~(on-save +.out bowl))
   ;:  weld
       (expect !>(!(~(has by sessions.next) 'source')))
       (expect-eq !>(~) !>(active.hands.next))
@@ -113,7 +113,7 @@
         ~[['at' %s '2026-09-09T00:01:17Z'] ['prompt' %s 'Finish the task and report the result']]
     ==
   =/  out  (~(on-poke +.loaded bowl) %harness-cron !>(`request:c`['fixture' act]))
-  =/  next  !<(state-0 ~(on-save +.out bowl))
+  =/  next  !<(current-state ~(on-save +.out bowl))
   =/  v  (play:hl log:(~(got by sessions.next) 'schedule-0v2'))
   ;:  weld
       (expect !>((tool-granted:tools 'workspace' tools.config.v)))
@@ -137,7 +137,7 @@
   =.  schedules.s  (my ~[[0v1 job]])
   =.  schedule-wake.s  `next.job
   =/  out  (~(on-load head bowl) !>(s))
-  =/  next  !<(state-0 ~(on-save +.out bowl))
+  =/  next  !<(current-state ~(on-save +.out bowl))
   =/  timers
     (skim -.out |=(card=card:agent:gall ?=([%pass [%schedules *] %arvo %b *] card)))
   ;:  weld
@@ -163,7 +163,7 @@
         1
     ==
   =/  loaded  (~(on-load head bowl) !>(s))
-  =/  ready  !<(state-0 ~(on-save +.loaded bowl))
+  =/  ready  !<(current-state ~(on-save +.loaded bowl))
   =/  step
     |.
     =/  ack  (~(on-agent +.loaded bowl) /acp/ack [%poke-ack ~])
@@ -172,7 +172,7 @@
           ~[[1 ~2026.9.9 '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}']]
       ==
     =/  read  (~(on-agent +.ack bowl) /acp/watch [%fact %acp-update-1 !>(update)])
-    =/  next  !<(state-0 ~(on-save +.read bowl))
+    =/  next  !<(current-state ~(on-save +.read bowl))
     ?&  =(schedules.ready schedules.next)  =(schedule-wake.ready schedule-wake.next)
         =(2 (lent -.read))  =(~ -.ack)
     ==
@@ -193,13 +193,13 @@
   =.  tools.j  ~[%web]
   =.  schedules.s  (my ~[[0v1 j]])
   =/  loaded  (~(on-load head bowl) !>(s))
-  =/  next  !<(state-0 ~(on-save +.loaded bowl))
+  =/  next  !<(current-state ~(on-save +.loaded bowl))
   =.  sessions.next
     %+  ~(put by sessions.next)
       'source'
     [~[[%config-replaced cfg(tools ~[%workspace])]] 1]
   =/  reloaded  (~(on-load head bowl) !>(next))
-  =/  revoked  !<(state-0 ~(on-save +.reloaded bowl))
+  =/  revoked  !<(current-state ~(on-save +.reloaded bowl))
   ;:  weld
       (expect-eq !>(%active) !>(state:(~(got by schedules.next) 0v1)))
       (expect-eq !>(~[%web]) !>(tools:(~(got by schedules.next) 0v1)))
@@ -216,20 +216,20 @@
   =.  schedules.s  (my ~[[0v1 j]])
   =/  loaded  (~(on-load head bowl) !>(s))
   =/  stopped  (~(on-poke +.loaded bowl) %harness-cron !>(`request:c`['p' [%pause 0v1]]))
-  =/  saved  !<(state-0 ~(on-save +.stopped bowl))
+  =/  saved  !<(current-state ~(on-save +.stopped bowl))
   =/  paused  (~(got by schedules.saved) 0v1)
   =/  args  (pairs:enjs:format ~[['enabled' %b &]])
   =/  request  !>(`request:c`['r' [%edit 0v1 (sham paused) args]])
   =/  later  bowl
   =.  now.later  ~2026.9.10
   =/  resumed  (~(on-poke +.stopped later) %harness-cron request)
-  =/  after  !<(state-0 ~(on-save +.resumed later))
+  =/  after  !<(current-state ~(on-save +.resumed later))
   =/  active  (~(got by schedules.after) 0v1)
   =/  view  (play:hl log:(~(got by sessions.after) run-sid.j))
   =.  sessions.saved  sessions:fixture
   =/  revoked  (~(on-load head later) !>(saved))
   =/  refused  (~(on-poke +.revoked later) %harness-cron request)
-  =/  final  !<(state-0 ~(on-save +.refused later))
+  =/  final  !<(current-state ~(on-save +.refused later))
   ;:  weld
       (expect-eq !>(%paused) !>(state.paused))
       (expect !>(!enabled:(~(got by bindings.hands.saved) run-sid.j)))
@@ -251,14 +251,14 @@
     ==
   =/  =request:c  ['edit' [%edit 0v1 (sham job) args]]
   =/  edited  (~(on-poke +.loaded bowl) %harness-cron !>(request))
-  =/  next  !<(state-0 ~(on-save +.edited bowl))
+  =/  next  !<(current-state ~(on-save +.edited bowl))
   =/  stale  (~(on-poke +.edited bowl) %harness-cron !>(request))
-  =/  unchanged  !<(state-0 ~(on-save +.stale bowl))
+  =/  unchanged  !<(current-state ~(on-save +.stale bowl))
   =/  deleted
     %+  ~(on-poke +.stale bowl)
       %harness-cron
     !>(`request:c`['delete' [%delete 0v1]])
-  =/  final  !<(state-0 ~(on-save +.deleted bowl))
+  =/  final  !<(current-state ~(on-save +.deleted bowl))
   ;:  weld
       %+  expect-eq
         !>('Check deployment status')
@@ -276,6 +276,34 @@
     cards
   |=  c=card:agent:gall
   ^-((unit http-card:renew) ?:(?=([%pass [%llm *] %arvo %i %request *] c) `c ~))
+++  test-recurring-run-sends-checkpoint-and-keeps-journal
+  %-  isolated
+  |=  ignored=*
+  =/  s  fixture
+  =/  cfg  defaults.s(url 'http://127.0.0.1:5555/v1/chat/completions', model 'fixture')
+  =/  events=(list event:h)
+    :~  [%llm-completed 0 %stop [100 20] [%assistant 'OLD_TRANSCRIPT' ~]]
+        [%input-admitted [%user 'Earlier run']]
+        [%config-replaced cfg]
+    ==
+  =.  sessions.s  (~(put by sessions.s) run-sid:job [events 2])
+  =.  schedules.s  (my ~[[0v1 job]])
+  =.  schedule-checkpoints.s  (my ~[[run-sid:job `[now:bowl 'LAST_REPORT']]])
+  =/  loaded  (~(on-load head bowl) !>(s))
+  =/  due  bowl
+  =.  now.due  next:job
+  =/  out  (~(on-arvo +.loaded due) /schedules/(scot %da next:job) [%behn %wake ~])
+  =/  sent  (requests -.out)
+  ?>  ?=([* ~] sent)
+  =/  payload  (trip q:(need body.request.i.sent))
+  =/  saved  !<(current-state ~(on-save +.out due))
+  =/  log  log:(~(got by sessions.saved) run-sid:job)
+  ;:  weld
+      (expect !>(?=(^ (find "LAST_REPORT" payload))))
+      (expect !>(?=(~ (find "OLD_TRANSCRIPT" payload))))
+      (expect !>((lien log |=(e=event:h ?=(%context-reset -.e)))))
+      (expect-eq !>(events) !>((slag (sub (lent log) (lent events)) log)))
+  ==
 ++  test-capacity-retries-without-spending-a-run
   %-  isolated
   |=  ignored=*
@@ -291,7 +319,7 @@
   =/  due  bowl
   =.  now.due  next:job
   =/  out  (~(on-load head due) !>(s))
-  =/  saved  !<(state-0 ~(on-save +.out due))
+  =/  saved  !<(current-state ~(on-save +.out due))
   ;:  weld
       (expect-eq !>(schedules.s) !>(schedules.saved))
       (expect-eq !>(`(add now.due ~s30)) !>(schedule-wake.saved))
@@ -330,7 +358,7 @@
       (expect !>((lien header-list.request.i.sent |=([@t v=@t] =('Bearer fresh' v)))))
   ==
 ++  failed-fixture
-  ^-  state-0
+  ^-  current-state
   =/  s  fixture
   =/  j  job
   =.  last.j  `0v9
@@ -369,7 +397,7 @@
   =/  loaded  (~(on-load head bowl) !>(s))
   =/  =request:c  ['retry' [%retry 0v1 0v9]]
   =/  retried  (~(on-poke +.loaded bowl) %harness-cron !>(request))
-  =/  next  !<(state-0 ~(on-save +.retried bowl))
+  =/  next  !<(current-state ~(on-save +.retried bowl))
   =/  http  (snag 0 (requests -.retried))
   =/  duplicate  (~(on-poke +.retried bowl) %harness-cron !>(request))
   =/  success=client-response:iris
@@ -384,11 +412,11 @@
     %+  ~(on-arvo +.duplicate bowl)
       wire.http
     [%iris %http-response success]
-  =/  final  !<(state-0 ~(on-save +.completed bowl))
+  =/  final  !<(current-state ~(on-save +.completed bowl))
   =/  j  (~(got by schedules.final) 0v1)
   =/  publication  (~(got by outbox.hands.final) (need last.j))
   =/  late  (~(on-arvo +.completed bowl) wire.http [%iris %http-response success])
-  =/  repeated  !<(state-0 ~(on-save +.late bowl))
+  =/  repeated  !<(current-state ~(on-save +.late bowl))
   ;:  weld
       (expect-eq !>(1) !>((lent (requests -.retried))))
       %-  expect
@@ -427,14 +455,14 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-cron
     !>(`request:c`['retry' [%retry 0v1 0v9]])
-  =/  final  !<(state-0 ~(on-save +.retried bowl))
+  =/  final  !<(current-state ~(on-save +.retried bowl))
   ;:  weld
       (expect-eq !>(~) !>((requests -.retried)))
       (expect-eq !>(`0v9) !>(last:(~(got by schedules.final) 0v1)))
   ==
 ++  tool-fixture
   |=  [name=@t args=@t actor=@t]
-  ^-  state-0
+  ^-  current-state
   =/  s  fixture
   =/  job  job
   =/  cfg  defaults.s
@@ -492,10 +520,10 @@
   =/  args  '{"id":"0v2","revision":"0v0","input":"0v9","args":{}}'
   =/  initial  (tool-fixture name args actor)
   =/  loaded  (~(on-load head bowl) !>(initial))
-  =/  before  !<(state-0 ~(on-save +.loaded bowl))
+  =/  before  !<(current-state ~(on-save +.loaded bowl))
   =/  req=tool-request:adapter  ['source' 4 ['control' name args]]
   =/  out  (~(on-poke +.loaded bowl) %harness-tool !>(req))
-  =/  next  !<(state-0 ~(on-save +.out bowl))
+  =/  next  !<(current-state ~(on-save +.out bowl))
   ;:  weld
       (expect-eq !>(schedules.before) !>(schedules.next))
       (expect-eq !>(~) !>((requests -.out)))
@@ -508,7 +536,7 @@
   =/  loaded  (~(on-load head bowl) !>(initial))
   =/  req=tool-request:adapter  ['source' 4 ['control' 'cron_delete' args]]
   =/  out  (~(on-poke +.loaded bowl) %harness-tool !>(req))
-  =/  next  !<(state-0 ~(on-save +.out bowl))
+  =/  next  !<(current-state ~(on-save +.out bowl))
   ;:  weld
       (expect !>(!(~(has by schedules.next) 0v1)))
       (expect !>((~(has by schedules.next) 0v2)))

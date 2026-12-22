@@ -50,8 +50,11 @@ try {
   assert.deepEqual(ad.params.update.availableCommands.map((c) => c.name), ['help', 'status', 'model', 'context', 'compact', 'memory', 'remember', 'forget', 'work', 'stop'])
   for (const [text, reply] of [
     ['/help', /\/model default/], ['/status', /Recorded tokens: 0 input, 0 output/],
+    ['/context long', /Working window: 123\.456[\s\S]*Mode: long/],
+    ['/context', /Mode: long/], ['/context invalid', /Usage: \/context/],
+    ['/context default', /Mode: default/],
     ['/model', /fixture-model/], ['/model vendor\/other', /Model set to:.*vendor\/other/],
-    ['/context', /Context estimate:.*approximate/], ['/compact later', /Usage: \/compact/],
+    ['/context', /Context estimate: [\d.]+ tokens[\s\S]*Working window: 272\.000[\s\S]*Input budget: 240\.704/], ['/compact later', /Usage: \/compact/],
     [`/memory ${tag}-project`, /No matching shared memories/], [`/remember ${tag}-project Keep it small.`, /Memory saved/],
     [`/remember ${tag}-project Keep it modular.`, /Memory saved/], [`/memory ${tag}-project`, /project: Keep it modular\./],
     ['/remember ../other bad', /Memory names/], [`/forget ${tag}-project extra`, /Usage:/],

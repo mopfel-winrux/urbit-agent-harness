@@ -15,6 +15,8 @@
   =/  denied  allowed(args '{"server":"notes","name":"any_tool"}')
   %-  expect
   !>  ?&  (call-granted:ht allowed tools)  !(call-granted:ht denied tools)
+          (call-granted:ht allowed(name 'describe_mcp_tool') tools)
+          !(call-granted:ht denied(name 'describe_mcp_tool') tools)
           !(call-granted:ht allowed ~[%mcp])  !(call-granted:ht allowed (rehearsal-tools:ht tools))
       ==
 ++  test-multiple-servers-advertise-one-schema-family

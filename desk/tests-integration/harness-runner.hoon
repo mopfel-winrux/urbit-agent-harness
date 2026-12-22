@@ -14,8 +14,8 @@
   =/  b=bowl:gall  *bowl:gall
   b(our ~zod, src ~zod, now ~2026.10.1)
 ++  saved
-  ^-  state-0
-  =/  s=state-0  *state-0
+  ^-  current-state
+  =/  s=current-state  *current-state
   s(runners issued:seed, local-mcp-seen 1)
 ++  request
   |=  body=@t
@@ -79,7 +79,7 @@
   ?>  ?=(^ submits)
   =/  job  i.submits
   =/  queued  (~(on-poke +.sent bowl) %harness-runner-request !>(job))
-  =/  queue-state  !<(state-0 ~(on-save +.queued bowl))
+  =/  queue-state  !<(current-state ~(on-save +.queued bowl))
   =/  envelope  (~(got by events:(~(got by registry.runners.queue-state) 'laptop')) 1)
   =/  event
     |=  [sequence=@ud type=@t]
@@ -108,7 +108,7 @@
       %+  ~(on-poke +.again bowl)
         %handle-http-request
       !>([`@ta`%fixture (request (en:json:html delta))])
-    =/  streaming  !<(state-0 ~(on-save +.streamed bowl))
+    =/  streaming  !<(current-state ~(on-save +.streamed bowl))
     =/  complete
       %^  put:j
         (event 3 'complete')
@@ -124,7 +124,7 @@
       %+  ~(on-poke +.done bowl)
         %handle-http-request
       !>([`@ta`%fixture (request (en:json:html complete))])
-    =/  final  !<(state-0 ~(on-save +.repeated bowl))
+    =/  final  !<(current-state ~(on-save +.repeated bowl))
     ;:  weld
         (expect-eq !>('prompt') !>((str:j envelope 'type')))
         (expect-eq !>(200) !>((code -.claimed)))
@@ -152,21 +152,21 @@
       %+  ~(on-poke +.claimed bowl)
         %handle-http-request
       !>([`@ta`%fixture (request (en:json:html tool-complete))])
-    =/  parked-state  !<(state-0 ~(on-save +.parked bowl))
+    =/  parked-state  !<(current-state ~(on-save +.parked bowl))
     =/  parked-stop
       %+  ~(on-poke +.parked bowl)
         %harness-action
       !>(`action:h`[%cancel 'channel'])
-    =/  parked-stopped  !<(state-0 ~(on-save +.parked-stop bowl))
+    =/  parked-stopped  !<(current-state ~(on-save +.parked-stop bowl))
     =/  stopped
       %+  ~(on-poke +.queued bowl)
         %harness-action
       !>(`action:h`[%cancel 'channel'])
-    =/  stopped-state  !<(state-0 ~(on-save +.stopped bowl))
+    =/  stopped-state  !<(current-state ~(on-save +.stopped bowl))
     =/  revoked  (owner:runner runners.queue-state 'revoke' args:seed ~2026.10.1)
     ?>  ?=(%& -.revoked)
     =/  disconnected  (~(on-load head bowl) !>(queue-state(runners db.p.revoked)))
-    =/  revoke-state  !<(state-0 ~(on-save +.disconnected bowl))
+    =/  revoke-state  !<(current-state ~(on-save +.disconnected bowl))
     ;:  weld
         (expect !>(parked:(~(got by jobs.runners.parked-state) attempt.job)))
         (expect-eq !>(0) !>(~(wyt by jobs.runners.parked-stopped)))
@@ -199,13 +199,13 @@
   =.  jobs.runners.initial
     (~(put by jobs.runners.initial) 'attempt' [job (sub now.initial-bowl ~m31) | |])
   =/  loaded  (~(on-load head bowl) !>(initial))
-  =/  running  !<(state-0 ~(on-save +.loaded bowl))
+  =/  running  !<(current-state ~(on-save +.loaded bowl))
   ?>  ?=(^ wake.runners.running)
   =/  at  u.wake.runners.running
   =/  tick-bowl  initial-bowl(now at)
   =/  expired
     (~(on-arvo +.loaded tick-bowl) /runner-wake/(scot %da at) [%behn %wake ~])
-  =/  final  !<(state-0 ~(on-save +.expired tick-bowl))
+  =/  final  !<(current-state ~(on-save +.expired tick-bowl))
   =/  notifications
     %+  skim  -.expired
     |=  card=card:agent:gall
@@ -237,7 +237,7 @@
     (~(on-poke +.loaded bowl) %handle-http-request !>([`@ta`%first (connect '1')]))
   =/  second
     (~(on-poke +.first bowl) %handle-http-request !>([`@ta`%second (connect '2')]))
-  =/  final  !<(state-0 ~(on-save +.second bowl))
+  =/  final  !<(current-state ~(on-save +.second bowl))
   =/  connected  (~(got by registry.runners.final) 'laptop')
   =/  transport
     %+  skim  -.second
@@ -262,7 +262,7 @@
     (~(on-poke +.second bowl) %handle-http-request !>([`@ta`%stale (connect '0')]))
   =/  future
     (~(on-poke +.second bowl) %handle-http-request !>([`@ta`%future (connect '4')]))
-  =/  unchanged  !<(state-0 ~(on-save +.stale bowl))
+  =/  unchanged  !<(current-state ~(on-save +.stale bowl))
   ;:  weld
       (expect-eq !>(expected) !>(transport))
       (expect-eq !>(`@ta`%second) !>((need stream.connected)))

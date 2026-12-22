@@ -16,8 +16,8 @@
   value(our ~zod, src ~zod, now ~2026.10.1)
 ::
 ++  fixture
-  ^-  state-0
-  =/  saved  *state-0
+  ^-  current-state
+  =/  saved  *current-state
   =.  saved  saved(defaults builtin-config:policy, local-mcp-seen 1)
   =/  args=json  (pairs:enjs:format ~[['title' %s 'Draft'] ['body' %s 'Body']])
   =/  prepared
@@ -54,18 +54,18 @@
     %+  ~(on-agent +.acknowledged bowl)
       /artifact-notes/send/(scot %uv request-id)
     [%poke-ack `~[leaf+"transport failed"]]
-  =/  uncertain  !<(state-0 ~(on-save +.failed bowl))
+  =/  uncertain  !<(current-state ~(on-save +.failed bowl))
   =/  stale
     %+  ~(on-agent +.failed bowl)
       /artifact-notes/request/(scot %uv +(request-id))
     [%kick ~]
-  =/  after-stale  !<(state-0 ~(on-save +.stale bowl))
+  =/  after-stale  !<(current-state ~(on-save +.stale bowl))
   =/  args=json  (pairs:enjs:format ~[['id' %s '0v1']])
   =/  resumed
     %+  ~(on-poke +.stale bowl)
       %harness-workspace
     !>(`request:work`['resume' 'notes-resume' args])
-  =/  after  !<(state-0 ~(on-save +.resumed bowl))
+  =/  after  !<(current-state ~(on-save +.resumed bowl))
   =/  pending  (need pending.workspace-notes.after)
   ;:  weld
       (expect !>(sent.pending))
@@ -92,7 +92,7 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-workspace
     !>(`request:work`['deny' 'notes-release' args])
-  =/  before  !<(state-0 ~(on-save +.denied bowl))
+  =/  before  !<(current-state ~(on-save +.denied bowl))
   =/  confirmed=json
     %-  pairs:enjs:format
     ~[['id' %s '0v1'] ['confirm' %s 'release 0v1']]
@@ -100,7 +100,7 @@
     %+  ~(on-poke +.denied bowl)
       %harness-workspace
     !>(`request:work`['release' 'notes-release' confirmed])
-  =/  after  !<(state-0 ~(on-save +.released bowl))
+  =/  after  !<(current-state ~(on-save +.released bowl))
   ;:  weld
       (expect !>(?=(^ pending.workspace-notes.before)))
       (expect-eq !>(~) !>(pending.workspace-notes.after))

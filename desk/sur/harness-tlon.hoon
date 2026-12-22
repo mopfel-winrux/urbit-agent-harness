@@ -30,7 +30,7 @@
 +$  tool-receipt
   [request=tool-request:ad stage=?(%sending %done %uncertain) body=@t at=@da]
 +$  upload
-  $:  stage=?(%fetch %put %put-no-acl %grant %hosted-put)  storage=@uv  key=@t  mime=@t
+  $:  stage=?(%fetch %put %put-no-acl %grant %hosted-put %delete)  storage=@uv  key=@t  mime=@t
       public-url=@t  bytes=octs
   ==
 +$  route  [binding=@t phase=?(%ready %create %fence %config)]
@@ -46,8 +46,9 @@
   ==
 +$  lens-sync
   [enabled=$~(| ?) owner=(unit @p) after=@da records=(map input-id:h lens-record) error=@t]
-+$  state-2
-  $:  %2
++$  state-3
+  $:  %3
+      post-proofs=(map @uv @da)
       lens=lens-sync
       owner-initialized=@ud
       sibling-moon-owners=$~(| ?)

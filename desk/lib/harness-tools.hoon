@@ -257,6 +257,7 @@
     %'call_peer_tool'  `%peers
     %'harness_admin'  `%admin
     %'workspace'  `%workspace
+    %'describe_mcp_tool'  `%mcp
     %'list_mcp_tools'  `%mcp
     %'list_mcp_servers'  `%mcp
     %'call_mcp_tool'  `%mcp
@@ -310,7 +311,7 @@
     =/  target  (rush p.u.value stap)
     ?~  target  |
     (clay-granted u.target tools)
-  ?.  |(=('list_mcp_tools' name.call) =('call_mcp_tool' name.call))  &
+  ?.  (mcp-request name.call)  &
   =/  parsed  (de:json:html args.call)
   ?.  ?=([~ %o *] parsed)  |
   =/  server  (~(get by p.u.parsed) 'server')
@@ -462,8 +463,10 @@
   :_  ~
   %^  fun-json
     'http_fetch'
-    'Read an HTTP(S) URL with GET. No request body, credentials, redirects or automatic retries are added. This tool cannot make POST requests.'
-  ~[['url' 'the HTTP(S) URL to fetch, up to 8192 bytes']]
+    'Read an HTTP(S) URL with GET. No request body, credentials, redirects or automatic retries are added. This tool cannot make POST requests. A body longer than one page ends with its size and the offset to pass to read on; each call reads the URL again.'
+  :~  ['url' 'the HTTP(S) URL to fetch, up to 8192 bytes']
+      ['offset' 'Byte offset string from an earlier result\'s last line; omit to start']
+  ==
 ::
 ++  defs-workspace
   ^-  (list json)
@@ -488,13 +491,13 @@
       ~
       %^  fun-json
         'tlon_history_page'
-        'Read older messages in this exact conversation. Returns up to 20 messages, a separate thread parent, has_more and next_cursor. Start with an empty cursor; continue with next_cursor. Deleted entries count toward the page limit. Cursors cannot select other conversations. Older reads do not expand the recent-message reaction window.'
+        'Read older messages in this exact conversation. Returns up to 20 messages, a separate thread parent, has_more and next_cursor. Start with an empty cursor; continue with next_cursor. Deleted entries count toward the page limit. Cursors cannot select other conversations.'
       :~  :-  'cursor'
           'Empty string for newest page, otherwise the exact next_cursor from this tool in this conversation'
       ==
       %^  fun-json
         'tlon_search_history'
-        'Search a bounded window in this exact conversation. Literal ASCII-case-insensitive substring matching within the first 800 rendered text bytes per message; not a whole-history index. Inspects at most 64 entries and returns at most 20 matches, plus next_cursor. An empty result with has_more is not an exhaustive no-match. Thread parent is separate with parent_matches. Older reads do not expand reaction authority.'
+        'Search a bounded window in this exact conversation. Literal ASCII-case-insensitive substring matching within the first 800 rendered text bytes per message; not a whole-history index. Inspects at most 64 entries and returns at most 20 matches, plus next_cursor. An empty result with has_more is not an exhaustive no-match. Thread parent is separate with parent_matches.'
       :~  ['query' 'Nonblank literal text, at most 128 bytes']
           :-  'cursor'
           'Optional next_cursor from the same search query in this conversation; empty starts newest'
@@ -506,13 +509,13 @@
   :~  %^  fun-json
         'tlon_react'
         'React in this Tlon DM or channel using a message ID returned by history. Reports local Messenger acceptance, not remote delivery.'
-      :~  ['message_id' 'Exact ID returned by tlon_read_history']
+      :~  ['message_id' 'Live message ID from history or search in this conversation']
           ['emoji' 'Unicode emoji, at most 32 bytes']
       ==
       %^  fun-json
         'tlon_unreact'
         'Remove your own reaction in this Tlon DM or channel.'
-      ~[['message_id' 'Exact ID returned by tlon_read_history']]
+      ~[['message_id' 'Live message ID from history or search in this conversation']]
       %^  fun-json
         'tlon_upload_image'
         'Download a public PNG, JPEG, GIF or WebP up to 8 MiB and upload it using the owner-configured Tlon storage (custom S3 or hosted presigned URLs). Returns a URL; it does not send a message. Use ![description](url) on its own line in your final reply for a native image. Never repeat an uncertain upload automatically.'
@@ -529,6 +532,8 @@
       :~  ['schedule' 'Five-field cron expression in UTC']
           ['timezone' 'Must be UTC']
           ['prompt' 'Instruction for each run, at most 4096 bytes']
+          :-  'contextMode'
+          'Recurring runs start fresh with the previous result (isolated). Use continuous to retain conversation history. Connected runners require continuous.'
           ['runs' 'Maximum number of runs, decimal integer from 1 to 100']
       ==
       %-  fun
@@ -761,6 +766,12 @@
       ['system' 'optional system prompt for the subagent']
   ==
 ::
+++  mcp-discovery
+  |=  name=@t
+  |(=('list_mcp_tools' name) =('describe_mcp_tool' name))
+++  mcp-request
+  |=  name=@t
+  |((mcp-discovery name) =('call_mcp_tool' name))
 ++  defs-mcp
   ^-  (list json)
   :-  %^  fun-json
@@ -769,19 +780,33 @@
       ~
   :~  %^  fun-json
         'list_mcp_tools'
-        'Discover tools as names and short descriptions, without schemas. Supply name for a full tool definition before calling it. Follow next using its exact arguments for more tools.'
+        'Discover tool summaries. Use describe_mcp_tool for the full input schema before calling.'
       :~  ['server' 'the configured MCP server id']
-          ['name' 'optional exact tool name to retrieve its full description and inputSchema']
           ['cursor' 'opaque server page cursor from discovery; omit for the first page']
           ['offset' 'within-page offset from next, as a string; omit for the first page']
       ==
     ::
-      %^  fun-json
+      %:  fun
+        'describe_mcp_tool'
+        'Return the input schema for this specific tool from a configured MCP server.'
+        :~  ['server' (argument 'string' 'the configured MCP server id')]
+            ['name' (argument 'string' 'The exact tool name')]
+            ['cursor' (argument 'string' 'opaque cursor for this page, if present')]
+            ['offset' (argument 'string' 'within-page offset from next, if present')]
+        ==
+        ~['server' 'name']
+      ==
+    ::
+      %:  fun
         'call_mcp_tool'
-        'Call a tool on a configured MCP server. First retrieve its inputSchema with list_mcp_tools using name; do not guess arguments from the summary.'
-      :~  ['server' 'the configured MCP server id']
-          ['name' 'the MCP tool name']
-          ['arguments' 'tool arguments as a JSON object string; use {} when empty']
+        'Call a configured MCP tool using its exact input schema.'
+        :~  ['server' (argument 'string' 'the configured MCP server id')]
+            ['name' (argument 'string' 'the MCP tool name')]
+            :-  'arguments'
+            %+  argument  'string'
+            'Required JSON object string matching the tool inputSchema. Use "{}" only for a tool with no inputs.'
+        ==
+        ~['server' 'name' 'arguments']
       ==
   ==
 ::

@@ -13,8 +13,8 @@
   =/  value  *bowl:gall
   value(our ~zod, src ~zod, now ~2026.10.2)
 ++  fixture
-  ^-  state-0
-  =/  saved  *state-0
+  ^-  current-state
+  =/  saved  *current-state
   =/  cfg  builtin-config:policy
   =.  cfg  cfg(url device-url:auth, model 'gpt-6-luna', max-context 80.000)
   =/  failed=(list event:h)
@@ -71,7 +71,7 @@
   %-  isolated
   |=  ignored=*
   =/  loaded  (~(on-load head bowl) !>(fixture))
-  =/  initial  !<(state-0 ~(on-save +.loaded bowl))
+  =/  initial  !<(current-state ~(on-save +.loaded bowl))
   =/  lookup  (release-request -.loaded)
   =/  fetched
     %+  ~(on-arvo +.loaded bowl)
@@ -80,9 +80,9 @@
   =/  sent  (requests -.fetched)
   =/  request  (snag 0 sent)
   =/  updated  (~(on-arvo +.fetched bowl) wire.request [%iris %http-response catalog])
-  =/  saved  !<(state-0 ~(on-save +.updated bowl))
+  =/  saved  !<(current-state ~(on-save +.updated bowl))
   =/  again  (~(on-arvo +.updated bowl) wire.request [%iris %http-response catalog])
-  =/  repeated  !<(state-0 ~(on-save +.again bowl))
+  =/  repeated  !<(current-state ~(on-save +.again bowl))
   =/  failed  (play:hl log:(~(got by sessions.saved) 'failed'))
   =/  pending  (play:hl log:(~(got by sessions.saved) 'pending'))
   ?>  ?&  ?=(^ peer-base.saved)
@@ -127,7 +127,7 @@
   %-  isolated
   |=  ignored=*
   =/  loaded  (~(on-load head bowl) !>(fixture))
-  =/  initial  !<(state-0 ~(on-save +.loaded bowl))
+  =/  initial  !<(current-state ~(on-save +.loaded bowl))
   =/  lookup  (release-request -.loaded)
   =/  fetched  (~(on-arvo +.loaded bowl) wire.lookup [%iris %http-response (reply '{}')])
   =/  request  (snag 0 (requests -.fetched))
@@ -139,7 +139,7 @@
     ==
   |=  response=client-response:iris
   =/  updated  (~(on-arvo +.fetched bowl) wire.request [%iris %http-response response])
-  (expect-eq !>(initial) !>(!<(state-0 ~(on-save +.updated bowl))))
+  (expect-eq !>(initial) !>(!<(current-state ~(on-save +.updated bowl))))
 ++  test-credential-identity-fences-late-catalog-responses
   %-  isolated
   |=  ignored=*
@@ -147,18 +147,18 @@
   =/  lookup  (release-request -.loaded)
   =/  fetched  (~(on-arvo +.loaded bowl) wire.lookup [%iris %http-response (reply '{}')])
   =/  request  (snag 0 (requests -.fetched))
-  =/  initial  !<(state-0 ~(on-save +.loaded bowl))
+  =/  initial  !<(current-state ~(on-save +.loaded bowl))
   =.  provider-keys.initial
     %+  ~(put by provider-keys.initial)
       'openai-device'
     'replacement-token'
   =/  reloaded  (~(on-load +.loaded bowl) !>(initial))
-  =/  current  !<(state-0 ~(on-save +.reloaded bowl))
+  =/  current  !<(current-state ~(on-save +.reloaded bowl))
   =/  updated
     %+  ~(on-arvo +.reloaded bowl)
       wire.request
     [%iris %http-response catalog]
-  (expect-eq !>(current) !>(!<(state-0 ~(on-save +.updated bowl))))
+  (expect-eq !>(current) !>(!<(current-state ~(on-save +.updated bowl))))
 ++  test-concurrent-context-refreshes-share-a-lookup-and-ignore-a-stale-wake
   %-  isolated
   |=  ignored=*
@@ -258,7 +258,7 @@
   |=  ignored=*
   =/  loaded  (~(on-load head bowl) !>(fixture))
   =/  asked  (~(on-agent +.loaded bowl) /acp/watch (picker 1 xai-models:auth))
-  =/  saved  !<(state-0 ~(on-save +.asked bowl))
+  =/  saved  !<(current-state ~(on-save +.asked bowl))
   ;:  weld
       (expect-eq !>(~) !>(model-requests.saved))
       (expect !>(!(lien -.asked |=(c=card:agent:gall ?=([%pass * %arvo %i %request *] c)))))

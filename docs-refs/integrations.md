@@ -148,11 +148,13 @@ Settings → MCP stores a global registry of stateless Streamable HTTP servers.
 Each entry has a stable id, display name, URL, enabled flag, and endpoint-bound
 headers. Grant each server explicitly with `{"mcp":"server-id"}` in the
 conversation's tools. A grant permits that server's tools; registration alone
-grants nothing. The model uses:
+grants nothing. The model discovers and calls tools in this order.
 
 - `list_mcp_servers()` to discover granted, enabled server IDs and names;
-- `list_mcp_tools(server)` to request JSON-RPC `tools/list`;
-- `call_mcp_tool(server, name, arguments)` to request JSON-RPC `tools/call`.
+- `list_mcp_tools(server)` for paged summaries. Follow `next` for more results.
+- `describe_mcp_tool(server, name, cursor?)` for a tool's input schema.
+- `call_mcp_tool(server, name, arguments)` to invoke it. Pass `arguments` as a
+  JSON object encoded in a string. Use `"{}"` for a tool with no inputs.
 
 The model discovers a server's current schema only when needed, keeping remote
 tool catalogs out of every prompt. Headers are sent only to the configured URL.

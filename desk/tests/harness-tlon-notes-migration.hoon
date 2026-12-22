@@ -1,6 +1,6 @@
 ::  Planner snapshots and batch limits use synthetic native reads only.
 /-  n=tlon-notes, g=tlon-groups-ver, d=tlon-channels-ver
-/+  *test, migration=harness-tlon-notes-migration
+/+  *test, migration=harness-tlon-notes-migration, proof=tlon-channel-proof
 |%
 ++  migration-core  ~(. migration bowl)
 +$  snapshot
@@ -105,6 +105,48 @@
       (expect-eq !>([%n '1']) !>((field preview.second 'already_imported')))
       (expect-eq !>(2) !>((lent batch.second)))
       (expect !>(!=(revision.first revision.second)))
+  ==
+++  first-post
+  (row-post (snag 0 (rows 1 'Body')))
+++  with-first-blob
+  |=  blob=@t
+  ^-  snapshot
+  =/  source  (fixture 2 'Body')
+  =/  post  first-post
+  source(posts.page (put:on-posts:v10:d posts.page.source id.post [%& post(blob `blob)]))
+++  signed-blob
+  |=  raw=@t
+  ^-  @t
+  =/  post  first-post
+  =/  msg  (with-blob:proof [%post +.+.post] raw)
+  =/  data  (payload:proof ~lux 1 0 sent.post [%diary ~lux %source] ~ msg)
+  =/  cic  (pit:nu:cric:crypto 8 ~lux %b ~)
+  (append:proof raw sent.post (sigh:as:cic data))
+::
+++  test-a-sender-stamp-keeps-the-import-identical-but-changes-the-plan-revision
+  =/  plain  (need (with-planner prepare:migration-core args (fixture 2 'Body')))
+  =/  source  (with-first-blob (signed-blob '[]'))
+  =/  mixed  (need (with-planner prepare:migration-core args source))
+  =.  notes.source  ~[(imported-note first-post 1)]
+  =/  resumed  (need (with-planner prepare:migration-core args source))
+  ;:  weld
+      (expect-eq !>(2) !>((lent batch.plain)))
+      (expect-eq !>(batch.plain) !>(batch.mixed))
+      (expect !>(!=(revision.plain revision.mixed)))
+      (expect-eq !>([%n '1']) !>((field preview.resumed 'already_imported')))
+      (expect-eq !>([%n '0']) !>((field preview.resumed 'conflicts')))
+      (expect-eq !>(1) !>((lent batch.resumed)))
+  ==
+++  test-a-sender-stamp-never-hides-custom-diary-content
+  =/  rejected
+    |=  blob=@t
+    ?=(~ (with-planner prepare:migration-core args (with-first-blob blob)))
+  =/  custom  '[{"type":"unknown","data":"preserve me"}]'
+  ;:  weld
+      (expect !>((rejected custom)))
+      (expect !>((rejected (signed-blob custom))))
+      (expect !>((rejected '[{"type":"metadata","data":{"tlon.signature":{}}}]')))
+      (expect !>((rejected 'not json')))
   ==
 ++  test-planning-without-a-destination-does-not-read-folder-parameters
   =/  without

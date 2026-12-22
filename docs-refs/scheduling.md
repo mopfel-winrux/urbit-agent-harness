@@ -24,6 +24,17 @@ day-of-month and weekday fields use OR semantics. The next occurrence must be
 within the bounded four-year search horizon. Invalid or impossible expressions
 are rejected. Recurring local time, IANA zones and DST are not supported.
 
+Recurring prompts start each run with a fresh model transcript by default.
+In this `isolated` mode the next run receives the previous successful run's
+start time and up to 4 KiB of its result. Check the delivery receipt separately.
+Failures and cancellations leave that checkpoint intact. A retry continues the
+failed run. The journal and delivery history remain available in both modes.
+
+Set `contextMode` to `continuous` in `cron_add` to retain the full run transcript.
+Connected runners require continuous mode. A switch to a connected runner
+pauses isolated work before it spends another run. `cron_list` shows the mode.
+One-time work and literal reminders have no context mode.
+
 `reminder_add` takes literal `text` (1–4,096 UTF-8 bytes) and a future RFC3339
 `at` within 10 years, and optionally the conversation's own `destination`; a
 reminder is delivered only to the conversation that set it. An explicit

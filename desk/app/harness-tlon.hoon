@@ -4,6 +4,7 @@
 ::  are accepted only on our subscription to the local activity agent.
 /-  t=harness-tlon, h=harness, hh=harness-hand, ad=harness-adapter,
     a=tlon-activity-ver, dv=tlon-channels-ver, ac=acp, cr=harness-cron
+/-  b=tlon-buckets
 /-  notes=tlon-notes
 /-  hooks=tlon-hooks
 /-  hosted=harness-hosted
@@ -21,6 +22,9 @@
 /+  ownership=harness-ownership
 /+  operations=harness-tlon-operations, denial=harness-tlon-denial
 /+  tlon-spec=harness-tlon-tool, notes-tool=harness-tlon-notes-tool
+/+  imports=harness-tlon-notes-import, message-tool=harness-tlon-message-tool,
+    conversation-tool=harness-tlon-conversation-tool
+/+  bucket-tool=harness-tlon-bucket-tool, invite-link=harness-tlon-invite-tool
 /+  hook-tool=harness-tlon-hook-tool
 /+  notes-migration=harness-tlon-notes-migration
 /+  membership=harness-tlon-membership
@@ -34,7 +38,7 @@
 +$  storage-source  $%([%credentials creds=credentials:s3] [%hosted token=@t config=json])
 --
 %-  agent:dbug
-=|  state-2:t
+=|  state-3:t
 =*  state  -
 ^-  agent:gall
 =<
@@ -102,6 +106,8 @@
       ``noun+!>((lane-authority:cor i.t.t.path))
         [%x %admin @ ~]
       ``noun+!>((owner-lane:cor i.t.t.path))
+        [%x %main @ ~]
+      ``noun+!>((main:continuity i.t.t.path state))
         [%x %context @ @ ~]
       ``noun+!>((thread-context:cor i.t.t.path i.t.t.t.path))
     ==
@@ -120,6 +126,13 @@
   ::
   ++  on-arvo
     |=  [=wire sign=sign-arvo]
+    ?:  &(?=([%tlon-bucket-grant @ ~] wire) ?=([%iris %http-response *] sign))
+      =^  cards  state
+        abet:(bucket-grant-response:cor (slav %uv i.t.wire) client-response.sign)
+      [cards this]
+    ?:  &(?=([%invite-read @ ~] wire) ?=([%behn %wake *] sign))
+      =^  cards  state  abet:(invite-read:cor (slav %uv i.t.wire))
+      [cards this]
     ?:  &(?=([%media @ @ ~] wire) ?=([%iris %http-response *] sign))
       =^  cards  state
         abet:(receive-upload:cor (slav %uv i.t.wire) i.t.t.wire client-response.sign)
@@ -583,7 +596,12 @@
   |=  [[id=@uv receipt=tool-receipt:t] engine=_cor]
   ?:  &(!=(%sending stage.receipt) =(~ (tool-authority:engine request.receipt)))
     engine(tool-receipts (~(del by tool-receipts.engine) id))
+  ?:  &((bucket-read-pending body.receipt) !(upload-authorized:engine id))
+    (bucket-read-stop:engine id bucket-read-revoked)
   ?.  &(=(%sending stage.receipt) (gte now.bowl (add at.receipt ~m1)))  engine
+  ?:  (bucket-read-pending body.receipt)
+    %+  bucket-read-stop:engine  id
+    'failed: no read link came within a minute; this ship or the bucket\'s host may be slow or offline. Nothing was read.'
   =/  body
     ?:  (hook-pending body.receipt)
       'uncertain: native hook result was not observed; inspect the hook before retrying and do not automatically repeat this action'
@@ -692,6 +710,8 @@
     %+  finish-tool
       id
     'error: another native hook change is pending; inspect it before changing hooks again'
+  ?:  =('delete_upload' p.u.action)  (delete-upload id u.parsed)
+  ?:  =(`[%s 'bucket_file_url'] action)  (bucket-read id u.parsed)
   ?:  |(=(`[%s 'upload_image'] action) =(`[%s 'upload_file'] action))
     ?:  (has:tlon-spec u.parsed 'path')  (start-file-upload id u.parsed)
     (start-upload id u.parsed)
@@ -703,20 +723,232 @@
       p.args
       /tlon-tool/(scot %uv id)
     last-sent
-  ?~  built
-    ?.  (known-action:tlon-spec p.u.action)
-      (finish-tool id 'error: invalid_arg(action) unknown Tlon action. Use help to list topics.')
-    %+  finish-tool
-      id
-    %+  rap  3
-    :~  'error: invalid arguments or unavailable native state for action "'
-        p.u.action
-        '"; use action help for supported arguments and list_groups/list_channels for exact IDs'
-    ==
+  ?~  built  (finish-tool id (invalid-call:tlon-spec p.u.action))
+  ?:  =(waiting:~(. invite-link bowl) body.u.built)
+    =/  receipt  (~(got by tool-receipts) id)
+    =.  tool-receipts  (~(put by tool-receipts) id receipt(body body.u.built))
+    ?~  effect.u.built  (invite-read id)
+    (emit u.effect.u.built)
   ?~  effect.u.built  (finish-tool id (clip:ht body.u.built 24.000))
   =/  receipt  (~(got by tool-receipts) id)
   =.  tool-receipts  (~(put by tool-receipts) id receipt(body body.u.built))
   (emit u.effect.u.built)
+::
+::  +bucket-read: bucket_file_url. %buckets mints a read token and answers
+::  on its request path, so the watch goes ahead of the poke; both are local.
+::  The call keeps nothing outside its receipt: the request ID comes from the
+::  call, and the file is read again from the bucket when an answer arrives.
+::
+::    %buckets keeps one waiter per bucket and reader and refuses the request
+::    a newer one overtakes, so a call for a bucket that already has a token
+::    request in flight waits on that request instead of sending its own.
+::
+++  bucket-read
+  |=  [id=@uv args=json]
+  ^+  cor
+  =/  target  (mole |.((read-target:~(. bucket-tool bowl) args)))
+  ?~  target
+    %+  finish-tool  id
+    'error: invalid arguments or unavailable native state for action "bucket_file_url"; use action help for supported arguments and list_buckets/list_bucket_files for exact IDs'
+  ?:  ?=(%| -.u.target)  (finish-tool id p.u.target)
+  =/  receipt  (~(got by tool-receipts) id)
+  =/  =wire  (bucket-read-wire id)
+  =/  joined  (bucket-token-request flag.p.u.target)
+  =/  rid  ?^(joined u.joined (bucket-request-id id at.receipt))
+  =/  body  (bucket-token-body rid flag.p.u.target)
+  =.  tool-receipts  (~(put by tool-receipts) id receipt(body body))
+  =/  watch=card  [%pass wire %agent [our.bowl %buckets] %watch /v1/requests]
+  ?^  joined  (emit watch)
+  =/  =command:b  [rid %bucket flag.p.u.target %issue-bucket-read ~]
+  =.  cor  (emit watch)
+  (emit [%pass wire %agent [our.bowl %buckets] %poke %buckets-action-1 !>(command)])
+::  +bucket-token-request: the token request a waiting call for .flag
+::  already waits on
+::
+++  bucket-token-request
+  |=  =flag:b
+  ^-  (unit @uv)
+  %+  roll  ~(val by tool-receipts)
+  |=  [receipt=tool-receipt:t found=(unit @uv)]
+  ?^  found  found
+  ?.  &(=(%sending stage.receipt) (bucket-token-waiting body.receipt))  ~
+  =/  wait  (bucket-token-wait body.receipt)
+  ?.  =(flag flag.wait)  ~
+  `rid.wait
+::  +bucket-token-waiters: the calls waiting on token request .rid, in a
+::  fixed order
+::
+++  bucket-token-waiters
+  |=  rid=@uv
+  ^-  (list @uv)
+  %+  sort
+    %+  murn  ~(tap by tool-receipts)
+    |=  [id=@uv receipt=tool-receipt:t]
+    ?.  &(=(%sending stage.receipt) (bucket-token-waiting body.receipt))  ~
+    ?.  =(rid rid:(bucket-token-wait body.receipt))  ~
+    `id
+  lth
+::
+::  The token phase's receipt also holds the request it waits on and its
+::  bucket.
+++  bucket-token-pending  'pending: awaiting a bucket read token'
+++  bucket-token-waiting
+  |=  body=@t
+  =(bucket-token-pending (end [3 (met 3 bucket-token-pending)] body))
+++  bucket-token-body
+  |=  [rid=@uv =flag:b]
+  ^-  @t
+  (rap 3 bucket-token-pending ' ' (scot %uv (jam [rid flag])) ~)
+++  bucket-token-wait
+  |=  body=@t
+  ^-  [rid=@uv =flag:b]
+  ;;([@uv flag:b] (cue (slav %uv (rsh [3 +((met 3 bucket-token-pending))] body))))
+::  The link phase's receipt also holds the token's print, never the token.
+++  bucket-link-pending  'pending: awaiting a bucket read link'
+++  bucket-link-waiting
+  |=  body=@t
+  =(bucket-link-pending (end [3 (met 3 bucket-link-pending)] body))
+++  bucket-link-print
+  |=  body=@t
+  ^-  print:bucket-tool
+  ;;(print:bucket-tool (cue (slav %uv (rsh [3 +((met 3 bucket-link-pending))] body))))
+++  bucket-read-pending
+  |=  body=@t
+  |((bucket-token-waiting body) (bucket-link-waiting body))
+++  bucket-read-revoked
+  'failed: this call is no longer authorized, so the read stopped. Nothing was read.'
+++  bucket-read-wire  |=(id=@uv `wire`/tlon-bucket-read/(scot %uv id))
+++  bucket-grant-wire  |=(id=@uv `wire`/tlon-bucket-grant/(scot %uv id))
+++  bucket-request-id
+  |=  [id=@uv at=@da]
+  ^-  @uv
+  (sham %bucket-read id at)
+::  +bucket-read-end: settle bucket_file_url, leaving the watch if it is
+::  still open
+::
+++  bucket-read-end
+  |=  [id=@uv body=@t]
+  ^+  cor
+  =/  =wire  (bucket-read-wire id)
+  =?  cor  (~(has by wex.bowl) wire our.bowl %buckets)
+    (emit [%pass wire %agent [our.bowl %buckets] %leave ~])
+  (finish-tool id body)
+::  +bucket-read-stop: settle bucket_file_url before storage has answered
+::
+++  bucket-read-stop
+  |=  [id=@uv body=@t]
+  ^+  cor
+  =/  receipt  (~(get by tool-receipts) id)
+  =?  cor  &(?=(^ receipt) (bucket-link-waiting body.u.receipt))
+    (emit [%pass (bucket-grant-wire id) %arvo %i %cancel-request ~])
+  (bucket-read-end id body)
+::  +agent-tlon-bucket-read: %buckets' answer to the read-token request
+::
+::    the request path carries every local request's answer, so only the one
+::    with the request ID this call waits on counts, and %pending is not the
+::    last. One answer advances every call waiting on that request: a token
+::    %buckets already holds is answered inside the poke's own event, before
+::    a call that joined later is watching.
+::
+++  agent-tlon-bucket-read
+  |=  [=wire =sign:agent:gall]
+  ^+  cor
+  ?>  ?=([%tlon-bucket-read @ ~] wire)
+  =/  id=@uv  (slav %uv i.t.wire)
+  =/  receipt  (~(get by tool-receipts) id)
+  ?~  receipt  cor
+  ?.  &(=(%sending stage.u.receipt) (bucket-token-waiting body.u.receipt))  cor
+  =/  rid  rid:(bucket-token-wait body.u.receipt)
+  ?-  -.sign
+      %watch-ack
+    ?~  p.sign  cor
+    %+  bucket-read-end
+      id
+    'failed: this ship\'s %buckets could not be watched for a read token. Nothing was read.'
+  ::
+      %poke-ack
+    ?~  p.sign  cor
+    %+  roll  (bucket-token-waiters rid)
+    |=  [waiter=@uv engine=_cor]
+    %+  bucket-read-end:engine
+      waiter
+    'failed: this ship\'s %buckets rejected the read-token request. Nothing was read.'
+  ::
+      %kick
+    %+  bucket-read-end
+      id
+    'failed: the wait for a read token closed before an answer. Nothing was read.'
+  ::
+      %fact
+    ?.  =(%buckets-req-response-1 p.cage.sign)  cor
+    =/  res  !<(req-response:b q.cage.sign)
+    ?.  =(rid request-id.res)  cor
+    ?:  ?=(%pending -.body.res)  cor
+    =/  body  body.res
+    %+  roll  (bucket-token-waiters rid)
+    |=  [waiter=@uv engine=_cor]
+    (bucket-read-answer:engine waiter body)
+  ==
+::  +bucket-read-answer: %buckets' answer for one waiting call
+::
+++  bucket-read-answer
+  |=  [id=@uv answer=response-body:b]
+  ^+  cor
+  =/  receipt  (~(got by tool-receipts) id)
+  ?:  ?=(%error -.answer)
+    %+  bucket-read-end  id
+    %+  rap  3
+    :~  'failed: no read token for this bucket: '
+        ::  The host's text, which another ship may have written.
+        (clip:ht message.answer 512)
+        '. Nothing was read.'
+    ==
+  ?.  ?=(%token -.answer)
+    (bucket-read-end id 'failed: %buckets answered without a read token. Nothing was read.')
+  ::  The same authority test an upload makes before each request.
+  ?.  (upload-authorized id)  (bucket-read-end id bucket-read-revoked)
+  =/  args  (need (de:json:html args.call.request.receipt))
+  =/  built  (mole |.((grant:~(. bucket-tool bowl) args token.read-token.answer)))
+  ?~  built
+    %+  bucket-read-end
+      id
+    'failed: the storage address or the file could not be read. Nothing was read.'
+  ?:  ?=(%| -.u.built)  (bucket-read-end id p.u.built)
+  =/  print  (print-of:bucket-tool token.read-token.answer)
+  =/  pending  (rap 3 bucket-link-pending ' ' (scot %uv (jam print)) ~)
+  =.  tool-receipts  (~(put by tool-receipts) id receipt(body pending))
+  (emit [%pass (bucket-grant-wire id) %arvo %i %request p.u.built [0 0]])
+::  +bucket-grant-response: the storage broker's answer, bounded like the
+::  other small broker answers
+::
+++  bucket-grant-response
+  |=  [id=@uv response=client-response:iris]
+  ^+  cor
+  =/  receipt  (~(get by tool-receipts) id)
+  ?~  receipt  cor
+  ?.  &(=(%sending stage.u.receipt) (bucket-link-waiting body.u.receipt))  cor
+  ?:  ?=(%cancel -.response)
+    (bucket-read-end id 'failed: the request to storage was cancelled. Nothing was read.')
+  =/  over  'failed: storage\'s answer was too large. Nothing was read.'
+  ?:  ?=(%progress -.response)
+    ?.  ?|  (gth bytes-read.response 16.384)
+            ?~(expected-size.response | (gth u.expected-size.response 16.384))
+        ==
+      cor
+    (bucket-read-stop id over)
+  =/  args  (need (de:json:html args.call.request.u.receipt))
+  =/  target  (mole |.((read-target:~(. bucket-tool bowl) args)))
+  ?~  target
+    %+  bucket-read-end
+      id
+    'failed: the file could not be read again from the bucket. Nothing was read.'
+  ?:  ?=(%| -.u.target)  (bucket-read-end id p.u.target)
+  ?.  (upload-authorized id)  (bucket-read-end id bucket-read-revoked)
+  =/  code  status-code.response-header.response
+  =/  body  ?~(full-file.response ~ `data.u.full-file.response)
+  =/  print  (bucket-link-print body.u.receipt)
+  %+  bucket-read-end  id
+  (grant-answer:~(. bucket-tool bowl) entry.p.u.target file.p.u.target print code body)
 ::
 ++  tool-conversation
   |=  [request=tool-request:ad id=@uv]
@@ -765,19 +997,20 @@
     =/  built
       %-  mole
       |.
-      =/  message  (~(got by p.args) 'message_id')
-      ?>  ?=(%s -.message)
       =/  emoji=(unit @t)
         ?:  =('tlon_unreact' name.call.request)  ~
         =/  value  (~(got by p.args) 'emoji')
         ?>  ?=(%s -.value)
         ?>  &((gth (met 3 p.value) 0) (lte (met 3 p.value) 32))
         `p.value
-      (reaction:messenger /reaction/(scot %uv id) to.u.lane p.message emoji)
+      ?>  (available:~(. conversation-tool bowl) to.u.lane)
+      =/  found  (lookup:~(. message-tool bowl) & args to.u.lane)
+      ?>  ?=(%& -.found)
+      (react-to:messenger /reaction/(scot %uv id) to.u.lane id.p.found emoji)
     ?~  built
       %+  finish-tool
         id
-      'error: use a recent message ID from this conversation and an emoji up to 32 bytes'
+      'error: use a live message ID from this conversation and an emoji up to 32 bytes for react'
     (emit u.built)
   (finish-tool id 'error: unsupported hand tool')
 ::
@@ -853,6 +1086,8 @@
       (rap 3 'failed: download stopped before any upload was dispatched (' reason ')' ~)
     %+  rap  3
     :~  'uncertain: '
+        ?:  =(%delete stage.u.pending)
+          (rap 3 'S3 deletion may have completed (' reason ')' ~)
         ?:  =(%grant stage.u.pending)
           %:  rap
             3
@@ -888,6 +1123,23 @@
     (stop-upload:engine id 'one-minute deadline expired')
   engine
 ::
+++  delete-upload
+  |=  [id=@uv args=json]
+  ^+  cor
+  ?>  ?=(%o -.args)
+  =/  url  (~(get by p.args) 'url')
+  ?.  &(?=([~ %s *] url) =(url (~(get by p.args) 'confirm')) (lte (met 3 p.u.url) 4.096))
+    (finish-tool id 'error: confirm must match the exact public upload URL')
+  ?:  (gte ~(wyt by uploads) 4)  (finish-tool id 'error: four transfers are already in progress')
+  =/  storage  storage-credentials
+  ?.  ?=([~ %credentials *] storage)
+    (finish-tool id 'error: delete_upload requires custom S3. Hosted uploads have no deletion API.')
+  =/  req  (mole |.((deletion:s3 creds.u.storage now.bowl our.bowl p.u.url)))
+  ?~  req
+    (finish-tool id 'error: expected this ship\'s exact public Harness upload URL on configured S3')
+  =.  uploads  (~(put by uploads) id `upload:t`[%delete (sham u.storage) '' '' '' [0 0]])
+  (emit [%pass /media/(scot %uv id)/delete %arvo %i %request u.req [0 0]])
+::
 ++  start-upload
   |=  [id=@uv args=json]
   ^+  cor
@@ -908,7 +1160,8 @@
     %+  finish-tool
       id
     'error: provide a public HTTPS image URL with a DNS hostname, no credentials or custom port, up to 2048 bytes; redirects are not followed'
-  =?  u.request  =(`[%s 'upload_file'] (~(get by p.args) 'action'))
+  =/  receipt  (~(got by tool-receipts) id)
+  =?  u.request  =(%file (upload-kind:media-lib name.call.request.receipt args))
     u.request(header-list ~[['Accept' '*/*'] ['Accept-Encoding' 'identity']])
   =.  uploads  (~(put by uploads) id `upload:t`[%fetch (sham u.storage) '' '' '' [0 0]])
   (emit [%pass /media/(scot %uv id)/fetch %arvo %i %request u.request [0 0]])
@@ -1013,6 +1266,13 @@
     [%'PUT' url.u.signed headers.u.signed `bytes.pending]
   (emit [%pass /media/(scot %uv id)/[stage.pending] %arvo %i %request request [0 0]])
 ::
+++  finish-deletion
+  |=  [id=@uv code=@ud http-status=@t]
+  ^+  cor
+  ?:  |(=(200 code) =(204 code))  (close-upload id 'confirmed: S3 accepted the deletion')
+  ?:  (gte code 500)  (end-upload id http-status)
+  (close-upload id (cat 3 'failed: S3 rejected deletion, ' http-status))
+::
 ++  receive-upload
   |=  [id=@uv phase=@t response=client-response:iris]
   ^+  cor
@@ -1031,6 +1291,8 @@
   ::  Report only the status. A response may contain a signed URL.
   =/  code  status-code.response-header.response
   =/  http-status  (cat 3 'HTTP ' (scot %ud code))
+  ?:  =(%delete phase)
+    (finish-deletion id code http-status)
   ?:  =(%fetch phase)
     ?.  (upload-authorized id)  (stop-upload id 'upload no longer authorized')
     ?.  ?&  =(200 status-code.response-header.response)
@@ -1041,7 +1303,7 @@
       (cat 3 'failed: no usable file body. No upload was sent. Source returned ' http-status)
     =/  receipt  (~(got by tool-receipts) id)
     =/  args  (need (de:json:html args.call.request.receipt))
-    =/  general  &(?=(%o -.args) =(`[%s 'upload_file'] (~(get by p.args) 'action')))
+    =/  general  =(%file (upload-kind:media-lib name.call.request.receipt args))
     =/  supplied  (file-type:media-lib type.u.full-file.response)
     =/  mime=(unit @t)
       ?:  general  `supplied
@@ -1309,6 +1571,7 @@
     [%channel-join @ @ @ ~]  (agent-channel-join wire sign)
     [%publications ~]  (agent-publications wire sign)
     [%head ~]  (agent-head wire sign)
+    [%tlon-bucket-read @ ~]  (agent-tlon-bucket-read wire sign)
     [%reaction @ ~]  (agent-reaction wire sign)
     [%tlon-tool @ ~]  (agent-tlon-tool wire sign)
     [%tlon-hooks @ ~]  (agent-tlon-hooks wire sign)
@@ -1422,6 +1685,27 @@
     'failed: local Messenger rejected the reaction'
   (finish-tool id body)
 ::
+::  Recheck authority and the local token. Never send a second describe.
+++  invite-read
+  |=  id=@uv
+  ^+  cor
+  =/  prior  (~(get by tool-receipts) id)
+  ?~  prior  cor
+  =/  link  ~(. invite-link bowl)
+  ?.  &(=(%sending stage.u.prior) =(waiting:link body.u.prior))  cor
+  ?~  (tool-authority request.u.prior)
+    (finish-tool id 'rejected: invite link access changed')
+  =/  args  (need (de:json:html args.call.request.u.prior))
+  =/  outcome  (mole |.((run:link args /tlon-tool/(scot %uv id))))
+  ?~  outcome  (finish-tool id 'error: could not read the invite link')
+  ?:  =(waiting:link body.u.outcome)
+    ?:  (gte now.bowl (add at.u.prior ~s10))
+      (finish-tool id '{"status":"pending","note":"Check create_invite_link later."}')
+    (emit [%pass /invite-read/(scot %uv id) %arvo %b %wait (add now.bowl ~s1)])
+  ?~  effect.u.outcome  (finish-tool id body.u.outcome)
+  =.  tool-receipts  (~(put by tool-receipts) id u.prior(body body.u.outcome))
+  (emit u.effect.u.outcome)
+::
 ++  agent-tlon-tool
   |=  [=wire =sign:agent:gall]
   ^+  cor
@@ -1431,6 +1715,8 @@
   =/  receipt  (~(get by tool-receipts) id)
   ?~  receipt  cor
   ?.  =(%sending stage.u.receipt)  cor
+  ?:  &(=(~ p.sign) =(waiting:~(. invite-link bowl) body.u.receipt))
+    (invite-read id)
   ?:  &(=(~ p.sign) =('pending: awaiting native Notes result' body.u.receipt))
     %-  emit
     [%pass /tlon-notes/(scot %uv id) %agent [our.bowl %notes] %watch /v1/request/(scot %uv id)]
@@ -1549,6 +1835,68 @@
       !>(`action:v1:notes`[id u.command])
   ==
 ::
+++  notes-result
+  |=  [response=response:v1:notes receipt=tool-receipt:t]
+  ^-  @t
+  ?+  -.body.response
+    'error: unexpected native Notes response'
+      %ok
+    =/  args  (need (de:json:html args.call.request.receipt))
+    =/  action  (required:tlon-spec args 'action' 32)
+    ?:  ?&  =('import_notes' action)
+            ?=([%update * @ ?(%note %folder) @ %created *] r-notes.body.response)
+        ==
+      =/  last  id.u-notebook.update.r-notes.body.response
+      =/  result  (mole |.((imported:imports args last)))
+      (fall result 'saved: native Notes confirmed the import. Check list_notes for IDs.')
+    ?.  ?&  =('create_note' action)
+            ?=([%update * @ %note @ %created *] r-notes.body.response)
+        ==
+      'saved: native Notes confirmed the action'
+    =/  item  note.u-note.u-notebook.update.r-notes.body.response
+    %-  en:json:html
+    %-  pairs:enjs:format
+    :~  ['note_id' %s (scot %ud id.item)]
+        ['revision' %s (scot %ud revision.item)]
+    ==
+      %error
+    ?+  type.body.response  (cat 3 'failed: native Notes reported ' type.body.response)
+      %not-authorized  'error: permission_denied native Notes refused this action'
+      %not-found  'error: not_found native Notes could not find the target'
+      %invalid-name  'error: invalid_arg(title) native Notes rejected the name'
+      %request-too-large  'error: invalid_arg(request) native Notes size limit exceeded'
+    ==
+      %pending
+    =/  args  (need (de:json:html args.call.request.receipt))
+    =/  confirmed  (mole |.((deletion-confirmed:~(. notes-tool bowl) args)))
+    ?:  =(`& confirmed)
+      'confirmed: notebook is absent from the native Notes directory after deletion'
+    'uncertain: native Notes request is still pending; inspect the notebook before retrying'
+      %no-change
+    =/  args  (need (de:json:html args.call.request.receipt))
+    =/  action  (required:tlon-spec args 'action' 32)
+    ?.  |(=('publish_note' action) =('unpublish_note' action))
+      'confirmed: native Notes reported no change'
+    =/  confirmed  (mole |.((publication-confirmed:~(. notes-tool bowl) args)))
+    ?:  =(`& confirmed)
+      'confirmed: native Notes public snapshot state verified; inspect get_note_publication for its path'
+    'uncertain: native Notes publication state could not be verified; inspect get_note_publication before retrying'
+      %notebook
+    =/  summary  summary.body.response
+    =/  args  (need (de:json:html args.call.request.receipt))
+    =/  checked  (mole |.((created:~(. notes-tool bowl) args summary)))
+    ?^  checked  (en:json:html u.checked)
+    %-  en:json:html
+    %-  pairs:enjs:format
+    :~  ['status' %s 'uncertain']
+        ['notebook' %s (rap 3 (scot %p ship.flag.summary) '/' name.flag.summary ~)]
+        ['root_folder_id' %s (scot %ud +(id.notebook.summary))]
+        :*  'note'  %s
+            'Notebook created, but group listing verification failed; inspect get_notebook before use. Do not repeat creation.'
+        ==
+    ==
+  ==
+::
 ++  agent-tlon-notes
   |=  [=wire =sign:agent:gall]
   ^+  cor
@@ -1571,40 +1919,7 @@
   ?>  =(%notes-response-1 p.cage.sign)
   =/  response  !<(response:v1:notes q.cage.sign)
   ?>  =(id id.response)
-  =/  result=cord
-    ?+  -.body.response
-      'saved: native Notes confirmed the action; read the notebook for resulting IDs and revision'
-      %error  (cat 3 'failed: native Notes reported ' type.body.response)
-        %pending
-      =/  args  (need (de:json:html args.call.request.u.receipt))
-      =/  confirmed  (mole |.((deletion-confirmed:~(. notes-tool bowl) args)))
-      ?:  =(`& confirmed)
-        'confirmed: notebook is absent from the native Notes directory after deletion'
-      'uncertain: native Notes request is still pending; inspect the notebook before retrying'
-        %no-change
-      =/  args  (need (de:json:html args.call.request.u.receipt))
-      =/  action  (required:tlon-spec args 'action' 32)
-      ?.  |(=('publish_note' action) =('unpublish_note' action))
-        'confirmed: native Notes reported no change'
-      =/  confirmed  (mole |.((publication-confirmed:~(. notes-tool bowl) args)))
-      ?:  =(`& confirmed)
-        'confirmed: native Notes public snapshot state verified; inspect get_note_publication for its path'
-      'uncertain: native Notes publication state could not be verified; inspect get_note_publication before retrying'
-        %notebook
-      =/  summary  summary.body.response
-      =/  args  (need (de:json:html args.call.request.u.receipt))
-      =/  checked  (mole |.((created:~(. notes-tool bowl) args summary)))
-      ?^  checked  (en:json:html u.checked)
-      %-  en:json:html
-      %-  pairs:enjs:format
-      :~  ['status' %s 'uncertain']
-          ['notebook' %s (rap 3 (scot %p ship.flag.summary) '/' name.flag.summary ~)]
-          ['root_folder_id' %s (scot %ud +(id.notebook.summary))]
-          :*  'note'  %s
-              'Notebook created, but group listing verification failed; inspect get_notebook before use. Do not repeat creation.'
-          ==
-      ==
-    ==
+  =/  result  (notes-result response u.receipt)
   (finish-tool id result)
 ::
 ++  agent-profile
@@ -1863,6 +2178,17 @@
     ==
   (admit-message event)
 ::
+::  The host reports the actor. Only our own ship and the configured
+::  owner may vouch for an owner turn without a sender proof.
+++  needs-proof
+  |=  [actor=@p to=destination:t]
+  ^-  ?
+  ?&  ?=(%channel -.to)
+      !=(our.bowl ship.nest.to)
+      !=(owner.policy `ship.nest.to)
+      (actor-owner actor)
+  ==
+::
 ++  admit-message
   |=  event=incoming-event:v8:a
   ^+  cor
@@ -1889,6 +2215,18 @@
       cutoff
     (fall (~(get by channel-cuts) nest.to.u.input) `@da`0)
   ?:  (lte (posted-at:continuity event) cutoff)  cor
+  =/  to  to.u.input
+  =/  actor  actor.u.input
+  =/  auth=(each (map @uv @da) @t)
+    ?.  (needs-proof actor to)  [%& post-proofs]
+    =/  checked  (mole |.((owner-proof:messenger event)))
+    ?.  ?=([~ ~ *] checked)
+      [%| 'owner-unverified']
+    =/  accepted  (accept-proof:continuity now.bowl cutoff post-proofs u.u.checked)
+    ?~  accepted  [%| 'owner-proof-refused']
+    [%& u.accepted]
+  ?:  ?=(%| -.auth)  (note p.auth actor (address:p to) event.u.input)
+  =.  post-proofs  p.auth
   =/  known  (~(get by identities) [actor.u.input to.u.input])
   =/  sid  (fall known (identity:continuity actor.u.input to.u.input))
   ?:  &(?=(~ known) (gte ~(wyt by identities) 128))

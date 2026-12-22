@@ -5,9 +5,12 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 const revision = '938f0c44d693f6f7391cca8107c7b3a40b834a01'
-// Files staged from a later commit because the pinned one predates them.
-// Each must import nothing, so it cannot pull in a second copy of a type.
-const newer = { 'sur/buckets': 'c3659b2a89c1e204849f820d6009333e173bf7b4' }
+// Stage the bucket types and the proof codec against the same namespaced
+// channel types used by the hand.
+const newer = {
+  'sur/buckets': 'c3659b2a89c1e204849f820d6009333e173bf7b4',
+  'lib/channel-proof': '4ce2e2ab33d1aef21b69615fb27626352dc978b9',
+}
 const checkout = 'desk-deps/tlon'
 const output = process.argv[2]
 if (!output) throw new Error('Expected assembled desk directory')
@@ -26,7 +29,7 @@ async function stage(kind, name) {
   if (visited.has(key)) return
   visited.add(key)
   const source = git('show', `${newer[key] || revision}:desk/${key}.hoon`)
-  if (newer[key] && /^\/[+-]  /m.test(source)) throw new Error(`${key} must import nothing to be staged from a newer commit`)
+  if (newer[key] && kind === 'sur' && /^\/[+-]  /m.test(source)) throw new Error(`${key} must import nothing to be staged from a newer commit`)
   const lines = []
   const sourceLines = source.split('\n')
   for (let i = 0; i < sourceLines.length; i++) {
@@ -48,5 +51,5 @@ async function stage(kind, name) {
   await writeFile(target, lines.join('\n'))
 }
 for (const name of ['activity-ver', 'chat-ver', 'channels', 'contacts', 'story', 'groups', 'presence', 'notes', 'hooks', 'steward', 'steward/lens', 'reel', 'buckets']) await stage('sur', name)
-for (const name of ['channel-json', 'groups-json', 'story-json', 'logs']) await stage('lib', name)
+for (const name of ['channel-proof', 'channel-json', 'groups-json', 'story-json', 'logs']) await stage('lib', name)
 console.log(`Tlon: ${visited.size} namespaced protocol dependencies at ${revision.slice(0, 12)}`)

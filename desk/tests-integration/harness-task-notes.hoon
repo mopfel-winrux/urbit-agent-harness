@@ -13,19 +13,19 @@
   |=  ignored=*
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.9.14)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  saved  saved(welcome-seen 1, defaults builtin-config:policy)
   =/  loaded  (~(on-load head bowl) !>(saved))
   =/  created
     %+  ~(on-poke +.loaded bowl)
       %harness-action
     !>(`action:h`[%new 'owner' defaults.saved ~s30])
-  =/  before  !<(state-0 ~(on-save +.created bowl))
+  =/  before  !<(current-state ~(on-save +.created bowl))
   =/  noted
     %+  ~(on-poke +.created bowl)
       %harness-action
     !>(`action:h`[%send 'owner' '/work task-create {"id":"note","title":"Check the forecast"}'])
-  =/  recorded  !<(state-0 ~(on-save +.noted bowl))
+  =/  recorded  !<(current-state ~(on-save +.noted bowl))
   =/  updated
     %+  ~(on-poke +.noted bowl)
       %harness-action
@@ -33,12 +33,12 @@
         :*  %send  'owner'
             '/work task-update {"id":"note","version":1,"status":"done","outcome":"Answered in the conversation."}'
         ==
-  =/  after  !<(state-0 ~(on-save +.updated bowl))
+  =/  after  !<(current-state ~(on-save +.updated bowl))
   =/  stale
     %+  ~(on-poke +.updated bowl)
       %harness-action
     !>(`action:h`[%send 'owner' '/work task-update {"id":"note","version":1,"status":"open"}'])
-  =/  final  !<(state-0 ~(on-save +.stale bowl))
+  =/  final  !<(current-state ~(on-save +.stale bowl))
   =/  edited
     %+  ~(on-poke +.stale bowl)
       %harness-action
@@ -46,12 +46,12 @@
         :*  %send  'owner'
             '/work task-update {"id":"note","version":2,"title":"Forecast answered","description":"A completed request"}'
         ==
-  =/  changed  !<(state-0 ~(on-save +.edited bowl))
+  =/  changed  !<(current-state ~(on-save +.edited bowl))
   =/  deleted
     %+  ~(on-poke +.edited bowl)
       %harness-action
     !>(`action:h`[%send 'owner' '/work task-delete {"id":"note","version":3}'])
-  =/  removed  !<(state-0 ~(on-save +.deleted bowl))
+  =/  removed  !<(current-state ~(on-save +.deleted bowl))
   =/  replies
     %+  murn
       log:(~(got by sessions.after) 'owner')
@@ -91,7 +91,7 @@
   |=  ignored=*
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.10.1)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  saved  saved(local-mcp-seen 1, defaults builtin-config:policy)
   =.  sessions.saved  (my ~[['owner' [~[[%config-replaced defaults.saved]] 0]]])
   =.  tasks.workspace.saved
@@ -102,7 +102,7 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-action
     !>(`action:h`[%send 'owner' '/work finish note'])
-  =/  after  !<(state-0 ~(on-save +.finished bowl))
+  =/  after  !<(current-state ~(on-save +.finished bowl))
   =/  task  (~(got by tasks.workspace.after) 'note')
   ;:  weld
       (expect-eq !>(%done) !>(status.task))

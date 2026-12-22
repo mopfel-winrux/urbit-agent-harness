@@ -28,7 +28,7 @@
 ++  missing-subscriptions
   =/  =bowl:gall  *bowl:gall
   =.  our.bowl  ~zod
-  =/  cards  (reload bowl !>(*state-0))
+  =/  cards  (reload bowl !>(*current-state))
   (expect-eq !>(2) !>((lent (watches cards))))
 ++  test-reload-reopens-acp-but-keeps-surviving-mirror
   (isolated |=(ignored=* surviving-subscriptions))
@@ -40,7 +40,7 @@
     %+  ~(put by wex.bowl)
       [/harness-grub/sessions ~zod %harness-grub]
     [& /client/sessions]
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  sessions.saved  (my ~[['peer--~nec' [~ 1]]])
   =/  cards  (reload bowl !>(saved))
   ;:  weld
@@ -64,7 +64,7 @@
     %+  ~(put by wex.bowl)
       [/harness-grub/sessions ~zod %harness-grub]
     [| /client/sessions]
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  sessions.saved  (my ~[['fixture' [~ 1]]])
   =/  cards  (reload bowl !>(saved))
   ;:  weld
@@ -81,7 +81,7 @@
     =.  our.bowl  ~zod
     =.  src.bowl  ~zod
     =.  now.bowl  ~2026.9.12
-    =/  saved=state-0  *state-0
+    =/  saved=current-state  *current-state
     =/  args=json
       %-  pairs:enjs:format
       ~[['title' %s 'Reload fixture'] ['body' %s 'Already dispatched']]
@@ -100,9 +100,9 @@
     =.  pending.workspace-notes.saved  `p.prepared(sent &)
     =/  rid  (request-id:notes p.prepared)
     =/  loaded  (~(on-load head bowl) !>(saved))
-    =/  after-load  !<(state-0 ~(on-save +.loaded bowl))
+    =/  after-load  !<(current-state ~(on-save +.loaded bowl))
     =/  ack  (~(on-agent +.loaded bowl) /artifact-notes/request/(scot %uv rid) [%watch-ack ~])
-    =/  after-ack  !<(state-0 ~(on-save +.ack bowl))
+    =/  after-ack  !<(current-state ~(on-save +.ack bowl))
     =/  emitted=(list card:agent:gall)  (weld -.loaded -.ack)
     ;:  weld
         (expect-eq !>(pending.workspace-notes.saved) !>(pending.workspace-notes.after-load))

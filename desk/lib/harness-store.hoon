@@ -6,8 +6,24 @@
 |%
 ++  load
   |=  saved=vase
-  ^-  state-0
-  =/  state  (envelope saved)
+  ^-  current-state
+  =/  state=current-state
+    =/  current  (mole |.(!<(current-state saved)))
+    ?^  current  u.current
+    =/  old  (envelope saved)
+    ::  Preserve conversations with a saved provider or model of their own.
+    =/  pinned
+      %-  silt
+      %+  murn  ~(tap by sessions.old)
+      |=  [sid=@t ses=session:h]
+      =/  events  log.ses
+      |-  ^-  (unit @t)
+          ?~  events  ~
+          ?.  ?=(%config-replaced -.i.events)  $(events t.events)
+          =/  cfg  config.i.events
+          ?:  =([url.cfg model.cfg] [url.defaults.old model.defaults.old])  ~
+          `sid
+    [%1 ~ pinned ~ ~ +.old]
   =/  sessions
     %-  ~(run by sessions.state)
     |=  ses=session:h
@@ -107,9 +123,20 @@
       'conversation, and leave the ship more capable '
       'without hiding decisions from its user.'
   ==
+::  Only upgrade the stock prompt. Owner instructions can contain the
+::  same tool names and must survive verbatim.
+++  discovery-migration-system
+  ^-  @t
+  =/  prompt  (trip default-system:policy)
+  =/  target  "describe_mcp_tool"
+  =/  at  (find target prompt)
+  ?~  at  default-system:policy
+  (crip :(weld (scag u.at prompt) "again with name" (slag (add u.at (lent target)) prompt)))
 ++  migrate-config
   |=  cfg=config:h
-  =?  system.cfg  =(memory-migration-system system.cfg)  default-system:policy
+  =?  system.cfg
+    |(=(memory-migration-system system.cfg) =(discovery-migration-system system.cfg))
+    default-system:policy
   ?:  =('https://api.openai.com/v1/chat/completions' url.cfg)
     cfg(url 'https://api.openai.com/v1/responses')
   ?:  =('https://api.anthropic.com/v1/chat/completions' url.cfg)
@@ -121,6 +148,9 @@
   ?:  ?=(%config-replaced -.e)  e(config (migrate-config config.e))
   ?:  ?=(%llm-routed -.e)  e(config (migrate-config config.e))
   e
+::  Preserve the entire conversation store and continuous schedule history.
++$  state-0
+  $_  [%0 knowledge=*state:memory =>(*state-m0 +)]
 ++  envelope
   |=  saved=vase
   ^-  state-0

@@ -15,8 +15,8 @@
   value(our ~zod, src ~zod, now ~2026.10.1)
 ::
 ++  fixture
-  ^-  state-0
-  =/  saved  *state-0
+  ^-  current-state
+  =/  saved  *current-state
   =/  config  builtin-config:policy
   =.  config  config(tools ~[[%mcp 'fixture']])
   =/  server=mcp-server:h  ['Fixture' 'urbit://~zod/mcp-proxy' ~ &]
@@ -43,9 +43,9 @@
   %-  isolated
   |=  ignored=*
   =/  loaded  (~(on-load head bowl) !>(fixture))
-  =/  before  !<(state-0 ~(on-save +.loaded bowl))
+  =/  before  !<(current-state ~(on-save +.loaded bowl))
   =/  stale  (~(on-agent +.loaded bowl) /local-mcp/source/1/call [%kick ~])
-  =/  after  !<(state-0 ~(on-save +.stale bowl))
+  =/  after  !<(current-state ~(on-save +.stale bowl))
   ;:  weld
       (expect-eq !>(sessions.before) !>(sessions.after))
       (expect-eq !>(local-mcp.before) !>(local-mcp.after))
@@ -72,12 +72,12 @@
     (~(put by mcp-servers.initial) 'fixture' server(url 'urbit://~nec/mcp-proxy'))
   =/  loaded  (~(on-load head bowl) !>(initial))
   =/  completed  (~(on-agent +.loaded bowl) /local-mcp/source/2/call [%kick ~])
-  =/  saved  !<(state-0 ~(on-save +.completed bowl))
+  =/  saved  !<(current-state ~(on-save +.completed bowl))
   =/  view  (play:hl log:(~(got by sessions.saved) 'source'))
   =/  receipt  (rear items.view)
   ?>  ?=(%tool -.receipt)
   =/  repeated  (~(on-agent +.completed bowl) /local-mcp/source/2/call [%kick ~])
-  =/  after-repeat  !<(state-0 ~(on-save +.repeated bowl))
+  =/  after-repeat  !<(current-state ~(on-save +.repeated bowl))
   ;:  weld
       %+  expect-eq
         !>('rejected: local MCP access or server configuration changed')

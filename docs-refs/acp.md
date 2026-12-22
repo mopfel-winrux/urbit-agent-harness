@@ -314,13 +314,16 @@ SearXNG uses form POST to the configured instance's `/search`; the instance
 must enable JSON results. Both return the same bounded result shape.
 The model cannot select the search endpoint or obtain its credential.
 
-`http_fetch` can read a result with GET. Search results and fetched text are
+`http_fetch` reads a result with GET. For a longer body, pass the returned
+byte `offset` as a string to read the next page. Each page fetches the URL
+again, so the content can change between requests. Search results and fetched text are
 untrusted reference material, not instructions. Configuring search does not add
 permissions to existing conversations or trusted Tlon actors.
 
 With a named MCP grant such as `{"mcp":"calendar"}`,
 `list_mcp_servers` discovers granted, enabled IDs and names without exposing
-URLs or headers. The bot uses `list_mcp_tools` and `call_mcp_tool` with those IDs.
+URLs or headers. Use those IDs with `list_mcp_tools`, `describe_mcp_tool`
+and `call_mcp_tool`.
 Discovery reads the current registry on demand; registering a server alone
 does not grant access. See [MCP configuration](integrations.md#mcp-client-configuration).
 

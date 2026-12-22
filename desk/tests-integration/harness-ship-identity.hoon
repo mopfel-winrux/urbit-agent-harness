@@ -27,7 +27,7 @@
   =.  bowl  bowl(our our, src our, now ~2026.10.5)
   =/  cfg  builtin-config:policy
   =.  cfg  cfg(url 'https://openrouter.ai/api/v1/chat/completions', tools ~)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  saved
     %=  saved  defaults  cfg  local-mcp-seen  1
       provider-keys  (my ~[['openrouter' 'fixture-key']])

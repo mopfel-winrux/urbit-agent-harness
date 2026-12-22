@@ -26,7 +26,7 @@
   |=  url=@t
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.9.24)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =/  cfg  builtin-config:policy
   =.  cfg  cfg(url url, model 'gpt-6-luna', tools ~)
   =.  saved
@@ -52,7 +52,7 @@
   =/  next  (snag 0 (requests -.executed))
   =/  input  (need (get:j (body next) 'input'))
   ?>  ?=(%a -.input)
-  =/  state  !<(state-0 ~(on-save +.executed bowl))
+  =/  state  !<(current-state ~(on-save +.executed bowl))
   =/  reloaded  (~(on-load head bowl) !>(state))
   =/  final=client-response:iris
     :*  %finished  [200 ~]
@@ -63,7 +63,7 @@
         ==
     ==
   =/  done  (~(on-arvo +.reloaded bowl) wire.next [%iris %http-response final])
-  =/  retained  !<(state-0 ~(on-save +.done bowl))
+  =/  retained  !<(current-state ~(on-save +.done bowl))
   =/  v  (play:hl log:(~(got by sessions.retained) 'fixture'))
   =/  authorization
     (skim header-list.request.first |=([name=@t value=@t] =('authorization' name)))

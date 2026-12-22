@@ -7,8 +7,8 @@
 /=  head  /app/harness
 |%
 ++  fixture
-  ^-  state-0
-  =/  saved=state-0  *state-0
+  ^-  current-state
+  =/  saved=current-state  *current-state
   =.  defaults.saved  builtin-config:defaults
   =.  peers.saved  (my ~[[~nec [~ ~ 100 ~]]])
   =.  sessions.saved
@@ -23,17 +23,17 @@
     ==
   saved
 ++  invoke
-  |=  [saved=state-0 method=@t params=json]
-  ^-  [(list card:agent:gall) state-0]
+  |=  [saved=current-state method=@t params=json]
+  ^-  [(list card:agent:gall) current-state]
   ::  Optional live bindings are absent in this fixture. Never forward its
   ::  synthetic bowl scries to the ship running the tests.
   =/  attempt  |.((invoke-raw saved method params))
   =/  out  (mink [attempt %9 2 %0 1] |=([* *] ``%.n))
   ?>  ?=(%0 -.out)
-  ;;([(list card:agent:gall) state-0] product.out)
+  ;;([(list card:agent:gall) current-state] product.out)
 ++  invoke-raw
-  |=  [saved=state-0 method=@t params=json]
-  ^-  [(list card:agent:gall) state-0]
+  |=  [saved=current-state method=@t params=json]
+  ^-  [(list card:agent:gall) current-state]
   =/  =bowl:gall  *bowl:gall
   =.  our.bowl  ~zod
   =.  src.bowl  ~zod
@@ -43,9 +43,9 @@
     (pairs:enjs:format ~[['jsonrpc' %s '2.0'] ['id' %n '1'] ['method' %s method] ['params' params]])
   =/  =update:v1:ac  [%messages 'budget-fixture' %agent ~[[1 now.bowl payload]]]
   =/  out  (~(on-agent +.loaded bowl) /acp/watch [%fact %acp-update-1 !>(update)])
-  [-.out !<(state-0 ~(on-save +.out bowl))]
+  [-.out !<(current-state ~(on-save +.out bowl))]
 ++  reset-params
-  |=  [saved=state-0 ship=@p]
+  |=  [saved=current-state ship=@p]
   %-  pairs:enjs:format
   :~  ['ship' %s (scot %p ship)]
       ['revision' %s (revision:peers peers.saved ~ peer-base.saved peer-limits.saved)]
@@ -87,7 +87,7 @@
   =.  src.bowl  ~zod
   =/  loaded  (~(on-load head bowl) !>(saved))
   =/  out  (~(on-poke +.loaded bowl) %harness-action !>(`action:h`[%delete 'peer--~nec']))
-  =/  next  !<(state-0 ~(on-save +.out bowl))
+  =/  next  !<(current-state ~(on-save +.out bowl))
   %-  expect
   !>(&(!(~(has by sessions.next) 'peer--~nec') =((my ~[[~bud 7]]) peer-budget-resets.next)))
 --

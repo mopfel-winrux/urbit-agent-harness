@@ -1,6 +1,7 @@
 ::  Explicit, resumable diary -> Notes copying. Source is never mutated.
 ::  A fresh plan binds source content, permissions and destination state.
 /-  n=tlon-notes, g=tlon-groups-ver, d=tlon-channels-ver
+/+  proof=tlon-channel-proof
 /+  spec=harness-tlon-tool, md=harness-tlon-notes-markdown,
     hp=harness-tlon-history-page, paths=harness-tlon-paths
 |_  bowl=bowl:gall
@@ -68,8 +69,13 @@
 ++  converted
   |=  [channel=@t post=post:v10:d]
   ^-  [title=@t body=@t marker=@t]
-  ::  Unknown custom payloads must not be silently discarded.
-  ?>  ?=(~ blob.post)
+  ::  A sender stamp alone adds no diary content. Remove it before
+  ::  hashing the source, but never silently discard a custom payload.
+  =?  blob.post  ?=(^ blob.post)
+    =/  opened  (need (open:proof blob.post))
+    ?>  ?=(^ stamp.opened)
+    ?>  ?=([~ %a ~] (de:json:html raw.opened))
+    ~
   =/  title  ?~(meta.post (scot %da id.post) title.u.meta.post)
   =?  title  =('' title)  (scot %da id.post)
   ?>  (lte (met 3 title) 1.024)
