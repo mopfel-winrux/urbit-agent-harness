@@ -183,28 +183,32 @@
 ++  mcp-payload
   |=  call=tool-call:h
   ^-  (unit json)
-  =/  method=@t
-    ?:(=('list_mcp_tools' name.call) 'tools/list' 'tools/call')
-  =/  params=json
-    ?:  =('list_mcp_tools' name.call)
-      (params:mcp args.call)
-    =/  tool-name  (tool-str args.call 'name')
+  =/  discovery  (mcp-discovery:ht name.call)
+  =/  tool-name  (tool-str args.call 'name')
+  ?:  &(=('list_mcp_tools' name.call) ?=(^ tool-name))  ~
+  ?:  &(=('describe_mcp_tool' name.call) =('' (fall tool-name '')))  ~
+  =/  method=@t  ?:(discovery 'tools/list' 'tools/call')
+  =/  params=(unit json)
+    ?:  discovery
+      `(params:mcp args.call)
+    ?.  &(?=(^ tool-name) !=('' u.tool-name))  ~
     =/  arguments  (tool-str args.call 'arguments')
-    ?~  tool-name  ~
-    =/  parsed=(unit json)
-      ?~(arguments `(pairs:enjs:format ~) (de:json:html u.arguments))
-    ?~  parsed  ~
+    ?~  arguments  ~
+    =/  parsed  (de:json:html u.arguments)
+    ?.  ?=([~ %o *] parsed)  ~
+    :-  ~
     %-  pairs:enjs:format
     :~  ['name' %s u.tool-name]
         ['arguments' u.parsed]
     ==
+  ?~  params  ~
   :-  ~
   ^-  json
   %-  pairs:enjs:format
   :~  ['jsonrpc' %s '2.0']
       ['id' (numb:enjs:format 1)]
       ['method' %s method]
-      ['params' params]
+      ['params' u.params]
   ==
 ++  mcp-card
   |=  [sid=session-id:h generation=@ud call=tool-call:h tools=(list tool-grant:h)]
@@ -234,14 +238,32 @@
   :*  %pass  `wire`[%tool-2 `@ta`sid (scot %ud generation) `@ta`id.call ~]
       %arvo  %i  %request  request  *outbound-config:iris
   ==
-::  +fetch-card: an http_fetch tool call becomes an iris request
+::  +fetch-offset: the byte offset an http_fetch call reads from, or ~ when
+::  its offset is not a decimal string. A number would otherwise read as 0.
 ::
+++  fetch-offset
+  |=  args=@t
+  ^-  (unit @ud)
+  =/  parsed  (de:json:html args)
+  ?.  ?=([~ %o *] parsed)  ~
+  =/  offset  (~(get by p.u.parsed) 'offset')
+  ?.  |(?=(~ offset) ?=([~ %s *] offset))  ~
+  (mole |.((number:pages u.parsed 'offset')))
+::  +fetch-result: an http_fetch body is one page, the first 8,000 bytes or
+::  up to 24,000 from the call's offset.
+::
+++  fetch-result
+  |=  [args=@t file=mime-data:iris]
+  ^-  @t
+  =/  at  (fall (fetch-offset args) 0)
+  (plain:pages data.file at ?:(=(0 at) 8.000 24.000) type.file)
 ++  fetch-card
   |=  [sid=session-id:h generation=@ud call=tool-call:h]
   ^-  (unit card)
   =/  parsed  (de:json:html args.call)
   ?~  parsed  ~
   ?.  ?=([%o *] u.parsed)  ~
+  ?~  (fetch-offset args.call)  ~
   =/  url  (~(get by p.u.parsed) 'url')
   ?.  ?=([~ %s *] url)  ~
   ?.  ?&  (lte (met 3 p.u.url) 8.192)

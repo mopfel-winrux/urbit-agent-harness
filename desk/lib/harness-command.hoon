@@ -46,8 +46,8 @@
       '/status — model, tool grants and token usage\0a'
       '/model — show this conversation\'s model\0a'
       '/model <id> — change model within the current provider\0a'
-      '/model default — use the default provider and model\0a'
-      '/context — inspect context budgets and checkpoint usage\0a'
+      '/model default — follow the main conversation or use the default model\0a'
+      '/context [long|default] — inspect or change the working window\0a'
       '/compact — summarize older exchanges, keeping the recent turn\0a'
       '/memory [query|on|off] — inspect or control shared memory\0a'
       '/remember <name> <text> — save or replace a shared memory\0a'
@@ -67,7 +67,7 @@
       ?:  ?=(^ (reported-usage:hp log config.view))
         ' tokens (reported usage plus unmeasured context reserve)'
       ' tokens (encoded bytes / 4; no matching usage report)'
-      '\0aConfigured model window: '  (scot %ud max-context.config.view)  ' (catalog or fallback)'
+      '\0aWorking window: '  (scot %ud max-context.config.view)  ' (catalog or fallback)'
       '\0aInput budget: '  (scot %ud (input-budget:context max-context.config.view))
       '\0aRetained-tail target: '
       (scot %ud (tail-budget:context max-context.config.view))
@@ -92,11 +92,27 @@
   ^-  [events=(list event:h) body=@t]
   |^
     ?:  =('context' name.parsed)
-      [~ ?:(=('' arg.parsed) (context-report view skills log) 'Usage: /context')]
+      ?.  ?=(?(%$ %long %default) arg.parsed)  [~ 'Usage: /context [long|default]']
+      [~ (context-report view skills log)]
     ?:  =('compact' name.parsed)  [~ 'Usage: /compact']
     =/  result  (run parsed view defaults)
     [?~(config.result ~ ~[[%config-replaced u.config.result]]) body.result]
   --
+::  A thread owns its instructions, grants and retention policy. A model
+::  change takes the endpoint and its headers together.
+++  follow
+  |=  [own=config:h base=config:h]
+  ^-  config:h
+  ?:  &(zdr.own !=('openrouter' (provider-for-url:hp url.base)))  own
+  %=  own
+    url  url.base
+    model  model.base
+    key  ''
+    headers  headers.base
+    max-context  max-context.base
+    fallbacks  fallbacks.base
+  ==
+::
 ++  model-label
   |=  config=config:h
   (rap 3 (provider-for-url:hp url.config) ' / ' model.config ~)
@@ -127,14 +143,7 @@
     ?:  =('' arg.parsed)  [~ (cat 3 'Model: ' (model-label config.view))]
     =/  =config:h  config.view
     ?:  =('default' arg.parsed)
-      =.  config
-        %=  config
-          url  url.defaults
-          model  model.defaults
-          key  ''
-          headers  headers.defaults
-          max-context  max-context.defaults
-        ==
+      =.  config  (follow config defaults)
       [`config (cat 3 'Using default model: ' (model-label config))]
     ?:  |((gth (met 3 arg.parsed) 256) (lien (trip arg.parsed) whitespace))
       [~ 'Usage: /model <model-id> or /model default']
@@ -158,7 +167,7 @@
         :~  ['help' 'List conversation commands' '']
             ['status' 'Show model, tool grants and token usage' '']
             ['model' 'Show or change this conversation\'s model' 'model-id | default']
-            ['context' 'Inspect context budgets and checkpoint usage' '']
+            ['context' 'Inspect or change the working window' 'long | default']
             ['compact' 'Summarize older exchanges using the current provider' '']
             ['memory' 'Inspect or control shared memory' '[query|on|off]']
             ['remember' 'Save or replace a shared memory' 'name text']

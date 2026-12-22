@@ -13,7 +13,7 @@
   ^-  tang
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~nec, now ~2026.9.25)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  saved  saved(local-mcp-seen 1, peers (my ~[[~nec [~[%skills] ~ 0 ~]]]))
   =/  loaded  (~(on-load head bowl) !>(saved))
   %-  zing
@@ -33,7 +33,7 @@
   =/  catalog  (need (de:json:html p.result.reply))
   =/  rows  (need (get:w catalog 'tools'))
   ?>  ?=(%a -.rows)
-  =/  stored  !<(state-0 ~(on-save +.response bowl))
+  =/  stored  !<(current-state ~(on-save +.response bowl))
   =/  correct
     ?:  =('' name)
       (levy p.rows |=(row=json =(~ (get:w row 'inputSchema'))))
@@ -72,6 +72,7 @@
   =/  server=mcp-server:h  ['Fixture' 'https://example.test/mcp' ~ &]
   =/  large=?  |(peer =('large' name) =('schema' name))
   =/  tool  ?:(&(large !=('schema' name)) 'call_mcp_tool' 'list_mcp_tools')
+  =?  tool  &(!=('' name) =('list_mcp_tools' tool))  'describe_mcp_tool'
   =?  tool  peer  'call_peer_tool'
   =/  args  (en:json:html (pairs:enjs:format ~[['server' %s 'fixture'] ['name' %s name]]))
   =?  args  peer  '{"ship":"~nec","name":"read_skill","arguments":{}}'
@@ -88,7 +89,7 @@
     =.  def  (put:w def 'description' [%s (rap 3 (reap 60.000 'x'))])
     %-  en:json:html
     (pairs:enjs:format ~[['id' %n '1'] ['result' (pairs:enjs:format ~[['tools' %a ~[def]]])]])
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  saved
     %=  saved  defaults  cfg  local-mcp-seen  1  mcp-servers  (my ~[['fixture' server]])  sessions
         (my ~[['fixture' [log 1]]])
@@ -106,7 +107,7 @@
     =/  response=client-response:iris
       [%finished [200 ~] `['application/json' (as-octs:mimes:html raw)]]
     (~(on-arvo +.loaded bowl) /tool-2/fixture/1/call [%iris %http-response response])
-  =/  retained  !<(state-0 ~(on-save +.completed bowl))
+  =/  retained  !<(current-state ~(on-save +.completed bowl))
   =/  view  (play:hl log:(~(got by sessions.retained) 'fixture'))
   =/  receipt  (rear items.view)
   ?>  ?=(%tool -.receipt)

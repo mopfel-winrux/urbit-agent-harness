@@ -5,7 +5,7 @@
 /=  head  /app/harness
 |%
 ++  read
-  |=  [saved=state-0 allowed=?]
+  |=  [saved=current-state allowed=?]
   ^-  (unit @t)
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.9.13)
@@ -29,7 +29,7 @@
   ?>  ?=(%0 -.checked)
   ;;((unit @t) +.product.checked)
 ++  test-card-needs-current-owner-binding-and-receipt
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  saved  saved(welcome-seen 1, defaults builtin-config:policy)
   =/  source=input-source:h  [%hand 'binding' 'tlon' 'dm/~zod' 'event' '~zod']
   =/  args  (pairs:enjs:format ~[['id' %s 'meeting'] ['title' %s 'Meeting']])
@@ -67,7 +67,7 @@
       (expect-eq !>(~) !>((read saved(observations.hands ~) &)))
   ==
 ++  test-navigation-card-needs-no-approval-request
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  saved  saved(welcome-seen 1, defaults builtin-config:policy)
   =/  source=input-source:h  [%hand 'binding' 'tlon' 'dm/~zod' 'event' '~zod']
   =/  args  (need (arguments:view 'projects' ''))

@@ -93,6 +93,23 @@
         ?~  events  reversed
         $(events t.events, reversed (fold i.events reversed))
   reversed(items (flop items.reversed), positions (flop positions.reversed))
+++  reset-context
+  |=  =view:h
+  ^-  view:h
+  %=  view
+    summary  ~
+    items  ~
+    positions  ~
+    pending  ~
+    wait  ~
+    err  ~
+    cancelled  ~
+    compaction  ~
+    lcm-plan  ~
+    compact-attempts  0
+    roots.lcm  ~
+  ==
+::
 ::  Incremental replay for rebuildable projections. The accumulator keeps
 ::  items and positions newest-first; +play exposes them chronologically.
 ::
@@ -106,6 +123,7 @@
     %config-replaced  view(config config.event)
     %input-admitted  (admit-item view item.event)
     %input-received  (admit-item view item.input.event)
+    %context-reset  (reset-context view)
     %context-received  (append-item (leave-out view) [%user body.event])
     %command-completed  (append-item view [%assistant body.event ~])
     %memory-set  view

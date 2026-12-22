@@ -8,7 +8,7 @@
           event=?(%load %disable %enable %kick %recover %nack)
       ==
   ^-  (list contact:ct)
-  =/  saved=state-2:t  *state-2:t
+  =/  saved=state-3:t  *state-3:t
   =.  saved
     %=  saved  owner-initialized  1  policy  [enabled `~zod ~ %mentions ~ ~]  watching  &
       activity-through  ~2026.10.1

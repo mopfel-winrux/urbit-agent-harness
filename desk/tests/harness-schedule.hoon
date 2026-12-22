@@ -12,6 +12,36 @@
           ['runs' %s '2']
       ==
   ==
+++  once-args
+  (pairs:enjs:format ~[['at' %s '2026-09-10T10:00:00Z'] ['prompt' %s 'Tidy the notes']])
+++  reminder-args
+  (pairs:enjs:format ~[['at' %s '2026-09-10T10:00:00Z'] ['text' %s 'Stand up']])
+++  test-context-mode-is-only-for-recurring-prompts
+  =/  parse
+    |=  [args=json mode=@t]
+    ?>  ?=(%o -.args)
+    =.  p.args  (~(put by p.args) 'contextMode' [%s mode])
+    (mole |.((isolated:schedule %prompt args |)))
+  ;:  weld
+      (expect !>(!(isolated:schedule %prompt args:action &)))
+      (expect-eq !>(`&) !>((parse args:action 'isolated')))
+      (expect-eq !>(`|) !>((parse args:action 'continuous')))
+      (expect-eq !>(~) !>((parse args:action 'other')))
+      (expect-eq !>(~) !>((parse once-args 'isolated')))
+      (expect !>(!(isolated:schedule %reminder reminder-args |)))
+  ==
+++  test-isolated-checkpoint-preserves-last-success-through-failure
+  =/  at  ~2026.9.9
+  =/  saved  (settled:schedule ~ [%reply 'report'] at)
+  =/  reset  (fresh-context:schedule 0v1 saved)
+  ?>  ?=(^ reset)
+  ;:  weld
+      (expect-eq !>(`[at 'report']) !>(saved))
+      (expect-eq !>(saved) !>((settled:schedule saved [%failure 'offline'] +(at))))
+      (expect-eq !>(saved) !>((settled:schedule saved [%cancelled 'cancel'] +(at))))
+      (expect-eq !>(2) !>((lent reset)))
+      (expect-eq !>(%context-reset) !>(-.i.reset))
+  ==
 ++  job
   ^-  schedule:c
   (create:schedule action source ~[%web] ~2026.9.9)
@@ -185,7 +215,7 @@
 ++  test-source-binding-scopes-list-results
   =/  job  job
   =/  jobs  (my ~[[0v1 job] [0v2 job(binding 'another-binding')]])
-  =/  result  (list-json:schedule jobs *state:hh `'source-binding')
+  =/  result  (list-json:schedule jobs *state:hh `'source-binding' ~)
   ?>  ?=(%a -.result)
   (expect-eq !>(1) !>((lent p.result)))
 ++  test-schedules-strip-recursion-delegation-and-administration

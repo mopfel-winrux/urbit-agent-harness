@@ -15,8 +15,8 @@
   value(our ~zod, src ~zod, now ~2026.10.1)
 ::
 ++  fixture
-  ^-  state-0
-  =/  saved  *state-0
+  ^-  current-state
+  =/  saved  *current-state
   =.  saved
     %=  saved
       defaults  builtin-config:policy
@@ -53,7 +53,7 @@
   =/  loaded  (~(on-load head bowl) !>(fixture))
   =/  stop=request:hh  ['stop' [%observe 'source' 'stop-event' 'alice' '/stop']]
   =/  stopped  (~(on-poke +.loaded bowl) %harness-hand !>(stop))
-  =/  saved  !<(state-0 ~(on-save +.stopped bowl))
+  =/  saved  !<(current-state ~(on-save +.stopped bowl))
   =/  running  (input-id:hd 'source' 'running')
   =/  waiting  (input-id:hd 'source' 'waiting')
   =/  stop-id  (input-id:hd 'source' 'stop-event')
@@ -62,11 +62,11 @@
     %+  ~(on-poke +.stopped bowl)
       %harness-action
     !>(`action:h`[%send 'source' 'New work'])
-  =/  before  !<(state-0 ~(on-save +.restarted bowl))
+  =/  before  !<(current-state ~(on-save +.restarted bowl))
   =/  current  (play:hl log:(~(got by sessions.before) 'source'))
   ?>  ?=(^ pending.current)
   =/  replayed  (~(on-poke +.restarted bowl) %harness-hand !>(stop))
-  =/  after  !<(state-0 ~(on-save +.replayed bowl))
+  =/  after  !<(current-state ~(on-save +.replayed bowl))
   ;:  weld
       %+  expect-eq
         !>(%cancelled)

@@ -15,8 +15,8 @@
   value(our ~zod, src ~zod, now ~2026.10.1)
 ::
 ++  fixture
-  ^-  state-0
-  =/  saved  *state-0
+  ^-  current-state
+  =/  saved  *current-state
   =/  config  builtin-config:policy
   =.  defaults.saved  config(tools ~[%web])
   =/  root=session:h  [~[[%config-replaced defaults.saved]] 1]
@@ -55,7 +55,7 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-action
     !>(`action:h`[%fence 'source'])
-  =/  saved  !<(state-0 ~(on-save +.fenced bowl))
+  =/  saved  !<(current-state ~(on-save +.fenced bowl))
   =/  child  (play:hl log:(~(got by sessions.saved) 'child'))
   ;:  weld
       %+  expect-eq
@@ -88,7 +88,7 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-action
     !>(`action:h`[%delete 'source'])
-  =/  saved  !<(state-0 ~(on-save +.deleted bowl))
+  =/  saved  !<(current-state ~(on-save +.deleted bowl))
   =/  stopped
     %+  skim
       -.deleted
@@ -147,7 +147,7 @@
     %+  ~(on-poke +.branched bowl)
       %harness-action
     !>(`action:h`[%delete 'source'])
-  =/  saved  !<(state-0 ~(on-save +.deleted bowl))
+  =/  saved  !<(current-state ~(on-save +.deleted bowl))
   =/  expected=session:h  [[[%forked 'source' 2 ~ ~] log.source] 7]
   ;:  weld
       (expect-eq !>(expected) !>((~(got by sessions.saved) 'copy')))

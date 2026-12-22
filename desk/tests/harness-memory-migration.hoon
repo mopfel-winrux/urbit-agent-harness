@@ -31,6 +31,14 @@
       (expect-eq !>(~) !>((choose:memory db 'forgotten' 'operator')))
       (expect-eq !>(migrated) !>((envelope:storage !>(migrated))))
   ==
+++  test-discovery-guidance-updates-only-the-stock-system
+  =/  old  discovery-migration-system:storage
+  =/  cfg  builtin-config:policy
+  =/  custom  (cat 3 old ' My instructions')
+  ;:  weld
+      (expect-eq !>(default-system:policy) !>(system:(migrate-config:storage cfg(system old))))
+      (expect-eq !>(custom) !>(system:(migrate-config:storage cfg(system custom))))
+  ==
 ++  test-load-migrates-only-the-builtin-prompt-and-keeps-cursors-aligned
   =/  old  fixture
   =/  migrated  (load:storage !>(old))

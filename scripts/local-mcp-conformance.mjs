@@ -42,7 +42,11 @@ const provider = createServer(async (req, res) => {
     const body = JSON.parse(raw)
     requests++
     assert.ok(requests <= expectedRequests, 'No retry loop')
-    assert.ok(body.tools.some(row => row.function.name === 'list_mcp_tools'))
+    const parameters = name => body.tools.find(row => row.function.name === name).function.parameters
+    assert.deepEqual(parameters('list_mcp_tools').required, ['server'])
+    assert.deepEqual(parameters('describe_mcp_tool').required, ['server', 'name'])
+    assert.deepEqual(parameters('call_mcp_tool').required, ['server', 'name', 'arguments'])
+    assert.equal(parameters('call_mcp_tool').properties.arguments.type, 'string')
     const allReceipts = body.messages.filter(row => row.role === 'tool')
     const schemas = allReceipts.filter(row => row.tool_call_id.startsWith('schema-'))
     const receipts = allReceipts.filter(row => !row.tool_call_id.startsWith('schema-'))
@@ -58,7 +62,7 @@ const provider = createServer(async (req, res) => {
       assert.deepEqual(tools.map(row => row.name).sort(), ['call', 'describe', 'list_upstreams', 'search'])
       assert.ok(tools.every(row => row.description && !row.inputSchema), 'Discovery returns summaries without schemas')
       if (!schemas.length) {
-        calls = tools.map(row => tool(`schema-${row.name}`, 'list_mcp_tools', { server: serverId, name: row.name }))
+        calls = tools.map(row => tool(`schema-${row.name}`, 'describe_mcp_tool', { server: serverId, name: row.name }))
       } else {
         assert.equal(schemas.length, tools.length)
         for (const receipt of schemas) {

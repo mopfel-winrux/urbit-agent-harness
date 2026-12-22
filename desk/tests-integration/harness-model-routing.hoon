@@ -25,8 +25,8 @@
   =/  octs  (need body.request.c)
   (need (de:json:html q.octs))
 ++  fixture
-  ^-  state-0
-  =/  s  *state-0
+  ^-  current-state
+  =/  s  *current-state
   =/  cfg  builtin-config:policy
   =.  cfg
     %=  cfg  url  'https://openrouter.ai/api/v1/chat/completions'  model  'primary'  zdr  &
@@ -49,7 +49,7 @@
   =/  primary  (snag 0 (requests -.sent))
   =/  retried  (~(on-arvo +.sent bowl) wire.primary [%iris %http-response failed])
   =/  backup  (snag 0 (requests -.retried))
-  =/  saved  !<(state-0 ~(on-save +.retried bowl))
+  =/  saved  !<(current-state ~(on-save +.retried bowl))
   =/  late  (~(on-arvo +.retried bowl) wire.primary [%iris %http-response failed])
   =/  success=client-response:iris
     :*  %finished  [200 ~]
@@ -60,7 +60,7 @@
         ==
     ==
   =/  done  (~(on-arvo +.late bowl) wire.backup [%iris %http-response success])
-  =/  finished  !<(state-0 ~(on-save +.done bowl))
+  =/  finished  !<(current-state ~(on-save +.done bowl))
   =/  view  (play:hl log:(~(got by sessions.finished) 'fixture'))
   =/  repeated  (~(on-poke +.done bowl) %harness-action !>(`action:h`[%send 'fixture' 'Again']))
   ;:  weld
@@ -85,7 +85,7 @@
   =/  retried  (~(on-arvo +.sent bowl) wire.primary [%iris %http-response failed])
   =/  backup  (snag 0 (requests -.retried))
   =/  done  (~(on-arvo +.retried bowl) wire.backup [%iris %http-response failed])
-  =/  saved  !<(state-0 ~(on-save +.done bowl))
+  =/  saved  !<(current-state ~(on-save +.done bowl))
   =/  view  (play:hl log:(~(got by sessions.saved) 'fixture'))
   =/  cancelled  (~(on-poke +.sent bowl) %harness-action !>(`action:h`[%cancel 'fixture']))
   =/  late  (~(on-arvo +.cancelled bowl) wire.primary [%iris %http-response failed])
@@ -103,7 +103,7 @@
   =/  primary  (snag 0 (requests -.sent))
   =/  chunk  (as-octs:mimes:html 'data: {"choices":[{"delta":{"content":"hello"}}]}\0a\0a')
   =/  progress=client-response:iris  [%progress [200 ~] p.chunk ~ `chunk]
-  =/  waiting  !<(state-0 ~(on-save +.sent bowl))
+  =/  waiting  !<(current-state ~(on-save +.sent bowl))
   =.  acp-prompts.waiting  (my ~[['fixture' ['client' [%n '1'] 0]]])
   =/  watched  (~(on-load head bowl) !>(waiting))
   =/  streamed  (~(on-arvo +.watched bowl) wire.primary [%iris %http-response progress])
@@ -117,14 +117,14 @@
     ?>  ?=(%send -.action)
     (de:json:html payload.action)
   =/  update  (need (get:j (need (get:j (snag 0 frames) 'params')) 'update'))
-  =/  saved  !<(state-0 ~(on-save +.streamed bowl))
+  =/  saved  !<(current-state ~(on-save +.streamed bowl))
   =/  view  (play:hl log:(~(got by sessions.saved) 'fixture'))
   ?>  ?=(^ pending.view)
   ?>  =(5 sent:(~(got by streams.saved) ['fixture' req.u.pending.view]))
   =/  done  (~(on-arvo +.streamed bowl) wire.primary [%iris %http-response failed])
-  =/  finished  !<(state-0 ~(on-save +.done bowl))
+  =/  finished  !<(current-state ~(on-save +.done bowl))
   =/  cancelled  (~(on-poke +.streamed bowl) %harness-action !>(`action:h`[%cancel 'fixture']))
-  =/  stopped  !<(state-0 ~(on-save +.cancelled bowl))
+  =/  stopped  !<(current-state ~(on-save +.cancelled bowl))
   ;:  weld
       (expect-eq !>(~) !>((requests -.done)))
       (expect-eq !>('harness_agent_stream_chunk') !>((string:j update 'sessionUpdate')))
@@ -165,7 +165,7 @@
         ==
     ==
   =/  learned  (~(on-arvo +.loaded bowl) wire.catalog [%iris %http-response response])
-  =/  cached  !<(state-0 ~(on-save +.learned bowl))
+  =/  cached  !<(current-state ~(on-save +.learned bowl))
   =/  reloaded  (~(on-load head bowl) !>(cached))
   ::  This prompt requires the larger fallback's advertised window.
   =/  prompt  (rap 3 (reap 380.000 'x'))
@@ -175,7 +175,7 @@
     ?:  missing  sent
     (~(on-arvo +.sent bowl) wire.first [%iris %http-response failed])
   =/  backup  (snag 0 (requests -.routed))
-  =/  saved  !<(state-0 ~(on-save +.routed bowl))
+  =/  saved  !<(current-state ~(on-save +.routed bowl))
   =/  view  (play:hl log:(~(got by sessions.saved) 'fixture'))
   ?>  ?=(^ route.view)
   ;:  weld

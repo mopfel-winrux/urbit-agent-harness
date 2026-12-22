@@ -23,13 +23,17 @@
   ::  +query:hp validates; native search ignores case, so send it as typed.
   ?>  !=('' (query:hp args))
   =/  needle  (argument:hp args 'query')
+  =/  f  (filters:hp args)
+  =/  keep
+    |=  row=hit
+    (includes:hp f author.message.row sent.message.row)
   =/  all  targets
   =/  searched  (scag chat-limit all)
   =/  hits=(list hit)
     %-  zing
     %+  turn  searched
     |=  =target
-    (scag per-chat (sort (search target needle) newer))
+    (scag per-chat (sort (skim (search target needle) keep) newer))
   =/  shown=(list hit)  (scag hit-limit (sort hits newer))
   %-  pairs:enjs:format
   :~  ['results' %a (turn shown result)]

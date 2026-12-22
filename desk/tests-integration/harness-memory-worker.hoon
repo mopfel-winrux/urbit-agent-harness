@@ -19,8 +19,8 @@
   |=  c=card:agent:gall
   ^-((unit http-card:renew) ?:(?=([%pass [%llm *] %arvo %i %request *] c) `c ~))
 ++  fixture
-  ^-  state-0
-  =/  s  *state-0
+  ^-  current-state
+  =/  s  *current-state
   =/  cfg  builtin-config:policy
   =.  cfg
     cfg(url 'https://openrouter.ai/api/v1/chat/completions', model 'fixture', zdr &, tools ~)
@@ -55,16 +55,16 @@
   =/  request  (snag 0 (requests -.sent))
   =/  completed
     (~(on-arvo +.sent bowl) wire.request [%iris %http-response (response 'Understood.')])
-  =/  saved  !<(state-0 ~(on-save +.completed bowl))
+  =/  saved  !<(current-state ~(on-save +.completed bowl))
   =/  at  (need wake.knowledge.saved)
   =/  tick  bowl
   =.  tick  tick(now at)
   =/  working  (~(on-arvo +.completed tick) /memory-work/(scot %da at) [%behn %wake ~])
-  =/  before  !<(state-0 ~(on-save +.working tick))
+  =/  before  !<(current-state ~(on-save +.working tick))
   =.  tick  tick(now (add (need wake.knowledge.before) ~s1))
   =/  concurrent
     (~(on-poke +.working tick) %harness-action !>(`action:h`[%send 'second' 'Continue.']))
-  =/  after  !<(state-0 ~(on-save +.concurrent tick))
+  =/  after  !<(current-state ~(on-save +.concurrent tick))
   ;:  weld
       (expect !>(?=(^ pending.knowledge.before)))
       (expect-eq !>(wake.knowledge.before) !>(wake.knowledge.after))
@@ -78,9 +78,9 @@
   =/  request  (snag 0 (requests -.sent))
   =/  completed
     (~(on-arvo +.sent bowl) wire.request [%iris %http-response (response 'Reply.')])
-  =/  saved  !<(state-0 ~(on-save +.completed bowl))
+  =/  saved  !<(current-state ~(on-save +.completed bowl))
   =/  reloaded  (~(on-load +.completed bowl) !>(saved))
-  =/  after  !<(state-0 ~(on-save +.reloaded bowl))
+  =/  after  !<(current-state ~(on-save +.reloaded bowl))
   ;:  weld
       (expect-eq !>(~) !>((requests -.completed)))
       (expect-eq !>(~) !>((requests -.reloaded)))
@@ -99,25 +99,25 @@
     %+  ~(on-arvo +.sent bowl)
       wire.request
     [%iris %http-response (response 'Understood.')]
-  =/  saved  !<(state-0 ~(on-save +.completed bowl))
+  =/  saved  !<(current-state ~(on-save +.completed bowl))
   =/  at  (need wake.knowledge.saved)
   =/  tick  bowl
   =.  tick  tick(now at)
   =/  working  (~(on-arvo +.completed tick) /memory-work/(scot %da at) [%behn %wake ~])
   =/  extraction  (snag 0 (requests -.working))
-  =/  work-state  !<(state-0 ~(on-save +.working tick))
+  =/  work-state  !<(current-state ~(on-save +.working tick))
   =/  concurrent
     %+  ~(on-poke +.working tick)
       %harness-action
     !>(`action:h`[%send 'first' 'Now continue the conversation.'])
-  =/  before  !<(state-0 ~(on-save +.concurrent tick))
+  =/  before  !<(current-state ~(on-save +.concurrent tick))
   =/  fact=@t
     '[{"name":"provisioning","revision":0,"text":"Provisioning requires privacy.","aliases":[],"general":false,"event":2,"quote":"requires privacy"}]'
   =/  captured
     (~(on-arvo +.concurrent tick) wire.extraction [%iris %http-response (response fact)])
-  =/  after  !<(state-0 ~(on-save +.captured tick))
+  =/  after  !<(current-state ~(on-save +.captured tick))
   =/  fenced  (~(on-poke +.captured tick) %harness-action !>(`action:h`[%fence 'first']))
-  =/  fence-state  !<(state-0 ~(on-save +.fenced tick))
+  =/  fence-state  !<(current-state ~(on-save +.fenced tick))
   =/  peek  (need (need (~(on-peek +.captured tick) /x/memory/provisioning)))
   =/  record  !<(json q.peek)
   =/  cross
@@ -155,21 +155,21 @@
     %+  ~(on-arvo +.sent bowl)
       wire.request
     [%iris %http-response (response 'Understood.')]
-  =/  saved  !<(state-0 ~(on-save +.completed bowl))
+  =/  saved  !<(current-state ~(on-save +.completed bowl))
   =/  at  (need wake.knowledge.saved)
   =/  tick  bowl
   =.  tick  tick(now at)
   =/  working  (~(on-arvo +.completed tick) /memory-work/(scot %da at) [%behn %wake ~])
   =/  extraction  (snag 0 (requests -.working))
-  =/  pending  !<(state-0 ~(on-save +.working tick))
+  =/  pending  !<(current-state ~(on-save +.working tick))
   =/  reloaded  (~(on-load head tick) !>(pending))
-  =/  restored  !<(state-0 ~(on-save +.reloaded tick))
+  =/  restored  !<(current-state ~(on-save +.reloaded tick))
   =.  at  (need wake.knowledge.restored)
   =.  tick  tick(now at)
   =/  expired  (~(on-arvo +.reloaded tick) /memory-work/(scot %da at) [%behn %wake ~])
-  =/  retry  !<(state-0 ~(on-save +.expired tick))
+  =/  retry  !<(current-state ~(on-save +.expired tick))
   =/  late  (~(on-arvo +.expired tick) wire.extraction [%iris %http-response (response '[]')])
-  =/  after  !<(state-0 ~(on-save +.late tick))
+  =/  after  !<(current-state ~(on-save +.late tick))
   ;:  weld
       (expect-eq !>(sessions.pending) !>(sessions.after))
       (expect-eq !>(pending.knowledge.pending) !>(pending.knowledge.restored))
@@ -199,7 +199,7 @@
     %+  ~(on-arvo +.sent bowl)
       wire.request
     [%iris %http-response (response 'Understood.')]
-  =/  saved  !<(state-0 ~(on-save +.completed bowl))
+  =/  saved  !<(current-state ~(on-save +.completed bowl))
   =/  at  (need wake.knowledge.saved)
   =/  tick  bowl
   =.  tick  tick(now at)
@@ -213,7 +213,7 @@
       (expect !>(?=(^ public-found)))
   ==
 ++  compaction-fixture
-  ^-  state-0
+  ^-  current-state
   =/  initial  fixture
   =/  cfg  defaults.initial
   =/  log=(list event:h)
@@ -252,7 +252,7 @@
   =/  loaded  (~(on-load head bowl) !>(initial))
   =/  started  (~(on-poke +.loaded bowl) %harness-action !>(`action:h`[%compact 'first']))
   =/  request  (snag 0 (requests -.started))
-  =/  dispatched  !<(state-0 ~(on-save +.started bowl))
+  =/  dispatched  !<(current-state ~(on-save +.started bowl))
   =?  barrier.knowledge.dispatched  =('forgotten' mode)  +(barrier.knowledge.dispatched)
   =/  reloaded  (~(on-load +.started bowl) !>(dispatched))
   =/  completed
@@ -261,7 +261,7 @@
     :*  %iris  %http-response
         (response ?:(=('off' mode) 'Provision privately.' (compact-answer memories)))
     ==
-  =/  after  !<(state-0 ~(on-save +.completed bowl))
+  =/  after  !<(current-state ~(on-save +.completed bowl))
   =/  view  (play:hl log:(~(got by sessions.after) 'first'))
   =/  text  q:(need body.request.request)
   =/  extra  (find "Memory evidence:" (trip text))

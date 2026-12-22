@@ -155,6 +155,7 @@
       [%input-admitted =item]
       [%input-received input=admitted-input]
       ::  Bounded source material captured at admission, never a human command.
+      [%context-reset ~]
       [%context-received input-id=input-id body=@t]
       ::  Local command reply, linked to its admitted input; not inference.
       [%command-completed input-id=input-id name=@t body=@t]

@@ -12,12 +12,26 @@
 ++  next
   |=  [=view:h skills=(map @t skill:h) log=(list event:h)]
   ^-  (unit step:h)
+  (next-within view skills log max-context.config.view)
+++  next-within
+  |=  [=view:h skills=(map @t skill:h) log=(list event:h) window=@ud]
+  ^-  (unit step:h)
   ::  The current model's window determines the trigger, including after a
   ::  model switch. Idle polls and tool waits never evaluate the lazy estimate.
   ::
-  =/  budget  (input-budget:context max-context.config.view)
+  =/  budget  (input-budget:context window)
   =/  next
     %^  decide:head  view(max-context.config budget)
+      (steps-since-input:head log)
+    |=(~ (est-tokens:provider view skills log))
+  ::  A fresh, indivisible request can exceed the working target. Only the
+  ::  provider budget can make that a hard stop.
+  =?  next
+    ?&  ?=([~ %compact ~] next)
+        (lth window max-context.config.view)
+        ?=(~ (tool-boundaries:context items.view))
+    ==
+    %^  decide:head  view(max-context.config (input-budget:context max-context.config.view))
       (steps-since-input:head log)
     |=(~ (est-tokens:provider view skills log))
   ?.  ?=([~ %turn *] next)  next

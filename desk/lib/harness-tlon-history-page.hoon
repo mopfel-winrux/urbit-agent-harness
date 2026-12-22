@@ -1,6 +1,7 @@
 ::  Stateless bounded history pages. A cursor selects position, never authority.
 /-  cv=tlon-chat-ver, dv=tlon-channels-ver, s=tlon-story
-/+  hist=harness-tlon-history, story=harness-tlon-story
+/+  hist=harness-tlon-history, story=harness-tlon-story,
+    spec=harness-tlon-tool, reminder=harness-reminder, attachment=harness-tlon-attachment
 |%
 +$  message  [id=@t author=@p sent=@da text=@t clipped=?]
 +$  row  [at=@da message=(unit message)]
@@ -23,6 +24,54 @@
     |=(char=@t |(=(char 32) =(char 10) =(char 13) =(char 9)))
   ?>  !blank
   (crip (cass (trip text)))
+++  parse-time
+  |=  [text=@t end-of-day=?]
+  ^-  (unit @da)
+  %-  mole
+  |.
+  =/  full=@t
+    ?:  =(10 (met 3 text))
+      (cat 3 text ?:(end-of-day 'T23:59:59.999999999Z' 'T00:00:00Z'))
+    text
+  at:(parse-rfc3339:reminder full)
+::
+::  Filter on sender timestamps, never on the local storage keys used by cursors.
++$  bounds  [after=(unit @da) before=(unit @da) actor=(unit @p)]
+++  filters
+  |=  args=json
+  ^-  bounds
+  =/  bound
+    |=  key=@t
+    ^-  (unit @da)
+    ?.  (has:spec args key)  ~
+    `(need (parse-time (argument args key) =('before' key)))
+  =/  after  (bound 'after')
+  =/  before  (bound 'before')
+  ?>  |(?=(~ after) ?=(~ before) (lte u.after u.before))
+  :+  after  before
+  ?.  (has:spec args 'actor')  ~
+  `(ship:spec (argument args 'actor'))
+++  includes
+  |=  [f=bounds who=@p sent=@da]
+  ^-  ?
+  ?&  ?~(actor.f & =(who u.actor.f))
+      ?~(after.f & (gte sent u.after.f))
+      ?~(before.f & (lte sent u.before.f))
+  ==
+++  matching-message
+  |=  [f=bounds msg=(unit message)]
+  ^-  (unit message)
+  ?~  msg  ~
+  ?.  (includes f author.u.msg sent.u.msg)  ~
+  msg
+++  select
+  |=  [f=bounds rows=(list row)]
+  ^-  (list row)
+  ?:  =(*bounds f)  rows
+  ::  Keep skipped keys like tombstones so even an empty page advances.
+  %+  turn  rows
+  |=  r=row
+  r(message (matching-message f message.r))
 ++  cursor
   |=  [scope=@uv at=@da]
   ^-  @t
@@ -95,22 +144,44 @@
   ^-  message
   =/  text  (story-to-text:story content)
   [id ?@(author author ship.author) sent text |]
+++  make-message-blob
+  |=  [id=@t author=author:v9:dv sent=@da content=story:s blob=(unit @t)]
+  ^-  message
+  [id ?@(author author ship.author) sent (text-with-blob:attachment content blob) |]
 ++  dm-post
   |=  post=writ:v7:cv
   ^-  message
-  (make-message (dm-id:hist id:-.post) author:+.post sent:+.post content:+.post)
+  (make-message-blob (dm-id:hist id:-.post) author:+.post sent:+.post content:+.post blob:+.post)
 ++  dm-reply
   |=  reply=reply:v7:cv
   ^-  message
-  (make-message (dm-id:hist id:-.reply) author:+.reply sent:+.reply content:+.reply)
+  %:  make-message-blob
+    (dm-id:hist id:-.reply)
+    author:+.reply
+    sent:+.reply
+    content:+.reply
+    blob:+.reply
+  ==
 ++  channel-post
   |=  post=post:v9:dv
   ^-  message
-  (make-message (scot %da id:-.post) author:+.+.post sent:+.+.post content:+.+.post)
+  %:  make-message-blob
+    (scot %da id:-.post)
+    author:+.+.post
+    sent:+.+.post
+    content:+.+.post
+    blob:+.+.post
+  ==
 ++  channel-reply
-  |=  reply=reply:v9:dv
+  |=  reply=reply:v10:dv
   ^-  message
-  (make-message (scot %da id:-.reply) author:+.+.reply sent:+.+.reply content:+.+.reply)
+  %:  make-message-blob
+    (scot %da id:-.reply)
+    author:+.+.reply
+    sent:+.+.reply
+    content:+.+.reply
+    blob:+.+.reply
+  ==
 ++  message-json
   |=  message=message
   ^-  json

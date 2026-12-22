@@ -46,7 +46,7 @@
         [%input-admitted [%user 'Read this page']]
         [%config-replaced cfg]
     ==
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  saved
     %=  saved  local-mcp-seen  1  provider-keys  (my ~[['openai-device' 'fixture-token']])  sessions
         (my ~[['fixture' [log 2]]])
@@ -57,7 +57,7 @@
   =/  raw  q:(need body.request:(snag 0 sent))
   =/  input  (need (get:w (body (snag 0 sent)) 'input'))
   ?>  ?=(%a -.input)
-  =/  retained  !<(state-0 ~(on-save +.retried bowl))
+  =/  retained  !<(current-state ~(on-save +.retried bowl))
   ;:  weld
       (expect-eq !>(1) !>((lent sent)))
       (expect !>((sune:de:json:html raw)))
@@ -76,7 +76,7 @@
   =/  native=?  =(url native:fixture)
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.9.24)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =/  cfg  builtin-config:policy
   =.  cfg  cfg(url url, model 'fixture-model', tools ~, key 'fixture-key')
   =.  saved
@@ -99,9 +99,9 @@
   =/  assistant  (snag ?:(native 1 2) p.messages)
   =/  fields  (need (de:json:html (continuation:hp url raw)))
   ?>  ?=(%o -.fields)
-  =/  state  !<(state-0 ~(on-save +.executed bowl))
+  =/  state  !<(current-state ~(on-save +.executed bowl))
   =/  reloaded  (~(on-load head bowl) !>(state))
-  =/  restored  !<(state-0 ~(on-save +.reloaded bowl))
+  =/  restored  !<(current-state ~(on-save +.reloaded bowl))
   =/  view  (play:hl log:(~(got by sessions.restored) 'fixture'))
   =/  final-text
     ?:  native
@@ -110,7 +110,7 @@
   =/  final=client-response:iris
     [%finished [200 ~] `['application/json' (as-octs:mimes:html final-text)]]
   =/  done  (~(on-arvo +.reloaded bowl) wire.next [%iris %http-response final])
-  =/  retained  !<(state-0 ~(on-save +.done bowl))
+  =/  retained  !<(current-state ~(on-save +.done bowl))
   =/  v  (play:hl log:(~(got by sessions.retained) 'fixture'))
   =/  display  (need (get:w (view-json:hj view ~s30) 'items'))
   ?>  ?=(%a -.display)

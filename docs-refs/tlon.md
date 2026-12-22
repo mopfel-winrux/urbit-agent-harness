@@ -115,9 +115,10 @@ bound to the destination, parent and query. Use `search_history` with `scope: "a
 and no destination to search across DMs, group DMs and joined channels.
 This is also the default search without a current conversation. The search
 checks up to 500 recent messages and their replies across up to 40 chats,
-returning the 20 newest matches with their locations. `react`/`unreact` accept only messages
-in the latest 20-message conversation/thread window. `list_dms` includes active
-DMs and invitations, not archived conversations.
+returning the 20 newest matches with their locations. `react` and `unreact`
+accept live message IDs from older pages in the selected conversation or thread.
+`list_dms` pages through active DMs and invitations with nicknames, unread
+counts and the latest message. Archived conversations are excluded.
 
 `get_profile` defaults to self, or reads a known contact when given `ship`.
 `update_profile` edits only supplied nickname, bio, status, avatar or cover fields;
@@ -199,16 +200,19 @@ The same grant also covers:
   admin; `move_channel` appends a channel to another section, or with `index`
   reorders it within its own.
 - `create_invite_link` asks `%reel` for a group's shareable link, then returns
-  `https://invite.tlon.io/<token>` on a later call and enables `%grouper`.
+  `https://invite.tlon.io/<token>` and enables `%grouper`. The hand waits up to
+  ten seconds for the token. A pending result means the token is still being made.
   Private and secret groups need the host or an admin. Joining through someone
   else's link needs the invite provider's HTTP API and is not offered.
 - Group buckets: `list_buckets`, `list_bucket_files`, `search_bucket_files`,
   `create_bucket`, `create_bucket_folder`, `rename_bucket_entry`,
   `move_bucket_entry`, `delete_bucket_folder` (empty folders) and
   `set_bucket_writers`. Changes go to this ship's `%buckets`, which forwards
-  them to the host; a bucket's host must be a planet. File bytes move through
-  Tlon's Memex service over HTTP, so reading, uploading and deleting files are
-  left to the app.
+  them to the host. A bucket's host must be a planet. `bucket_file_url` requests
+  a temporary read link through the local agent's configured storage broker.
+  Treat the URL as private. Upload and remove individual files in the app.
+  `delete_bucket` requires the host or an admin and the exact bucket ID as
+  `confirm`. It deletes the entire bucket.
 - `upload_image` and `upload_file` reuse the existing upload implementation,
   storage settings, signing, durable receipts and bounded transfer handling.
   They add ship-wide access and non-image files. A `path` is a ship-local Clay
@@ -217,8 +221,14 @@ The same grant also covers:
   The current-conversation `tlon_upload_image` is separately available.
   URL sources retain HTTPS/no-redirect restrictions; all uploads are capped at
   8 MiB and may be public under the configured storage policy.
+  `delete_upload` requires custom S3 and a Harness upload URL for this ship.
+  Pass the exact URL as both `url` and `confirm` after explicit approval.
 
 ### Group Notes, bulk imports and diary migration
+
+`search_notes(query, notebook?, cursor?)` searches readable notebooks. Use
+the notebook and note IDs in each hit to call `get_note`. `create_note` returns
+the new note ID and revision. Bulk imports report the created IDs.
 
 `create_notebook(title, group?, readers?)` creates either a private standalone
 notebook or a native group-linked Notes channel. Group creation requires live
@@ -358,11 +368,15 @@ or caches. Neither form grants access to other unpublished ship content.
 ## Models and failures
 
 Tlon uses the same providers and credentials as every other Harness client.
-New conversations snapshot **Settings → Defaults**. Changing defaults does not
-retroactively change an existing DM or thread.
+New conversations snapshot **Settings → Defaults**. A DM or channel thread
+follows its main conversation's provider and model on the next turn when
+both belong to the same actor. The thread keeps its instructions, tool
+permissions and retention policy. Use `/model <id>` inside the thread to
+choose its own model. Use `/model default` to resume following the main
+conversation. Without a matching parent, the thread uses its saved settings.
 
-**Apply defaults to Tlon conversations** copies the default endpoint, model,
-headers, and context limit while preserving instructions, history, and tools.
+**Apply defaults to Tlon conversations** resets model choices while preserving
+instructions, history and tools.
 You can also edit each conversation's settings. Changes affect subsequent
 requests, not active or failed work. Send another message after fixing a failure.
 
@@ -708,6 +722,15 @@ frontend or ACP agent. The dependency revision is defined in that script.
 
 ## Conversation tools and scheduled work
 
+On a channel hosted by a third party, an owner message needs a sender proof.
+The hand checks the live message and its signed content against the activity
+event. It accepts proofs up to ten minutes old with up to one minute of clock
+skew and rejects repeats even if the host assigns a new post ID.
+
+History includes attachment details and links. Ship-wide
+history and search accept `actor`, `after` and `before` filters, including for
+group DMs. The bounds are inclusive and take UTC dates or RFC3339 timestamps.
+
 Current-chat tools require a live Tlon binding and an outstanding head request.
 They are unavailable to unrelated browser sessions or unbound children.
 
@@ -721,8 +744,8 @@ channel reply requests are bounded; no whole-thread JSON conversion is needed.
 `cursor` for the newest page, then the returned `next_cursor`. Each page inspects
 at most 20 entries and returns at most 20 messages in chronological order.
 `tlon_search_history` takes a nonblank `query` (at most 128 bytes) and optional
-`cursor`. It performs literal ASCII-case-insensitive matching within the first
-800 rendered text bytes per message, inspecting at most 64 entries and returning
+`cursor`. It performs literal ASCII-case-insensitive matching before clipping
+previews to 800 bytes, inspecting at most 64 entries and returning
 at most 20 matches per call. This is bounded local history search, not a complete
 index. An empty page with `has_more: true` is not an exhaustive no-match.
 Where the ship-wide `tlon` tool is granted, these two are left out of the
@@ -743,9 +766,9 @@ The two-ship `scripts/tlon-history-conformance.mjs` fixture requires
 marked native test messages, while restoring defaults, policy and native trust.
 
 `tlon_react` and `tlon_unreact` operate on those IDs in that same conversation,
-including the parent or individual thread replies. No model argument can select
-another destination or expand the recent reaction window. Reading older pages
-or search results does not authorize reactions to older messages. Reactions use a
+including the parent or individual thread replies. Older history and search
+results are eligible while the message remains live in the bound conversation.
+The hand verifies the target again before reacting. Reactions use a
 persisted invocation receipt and report local Messenger acknowledgement, not
 remote delivery. Missing acknowledgements become uncertain after a minute and
 are not automatically retried. Ordinary final replies still use the publication

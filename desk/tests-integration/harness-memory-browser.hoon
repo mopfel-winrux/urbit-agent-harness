@@ -29,14 +29,14 @@
   ^-  tang
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.10.7)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  saved  saved(defaults builtin-config:policy, local-mcp-seen 1)
   =/  =source:m  ['evidence' 0v1 7 now.bowl '~nec']
   =/  seeded  (save:mem knowledge.saved 'project' 0 [`'Keep the plan clear.' ~ | | source])
   ?>  ?=(%& -.seeded)
   =.  knowledge.saved  p.seeded
   =/  loaded  (~(on-load head bowl) !>(saved))
-  =/  before  !<(state-0 ~(on-save +.loaded bowl))
+  =/  before  !<(current-state ~(on-save +.loaded bowl))
   =/  params
     %-  pairs:enjs:format
     :~  ['name' %s 'project']  ['revision' %s '1']
@@ -51,7 +51,7 @@
     ==
   =/  =update:v1:ac  [%messages connection %agent ~[[1 now.bowl frame]]]
   =/  handled  (~(on-agent +.loaded bowl) /acp/watch [%fact %acp-update-1 !>(update)])
-  =/  after  !<(state-0 ~(on-save +.handled bowl))
+  =/  after  !<(current-state ~(on-save +.handled bowl))
   =/  reply  (response -.handled)
   =/  denied  ?=(^ (decode:admin connection))
   =/  write  &(!denied |(=('save' operation) =('forget' operation)))
@@ -86,7 +86,7 @@
   ^-  tang
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.10.9)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  saved  saved(defaults builtin-config:policy, local-mcp-seen 1)
   =/  seed
     %:  save:mem
@@ -109,7 +109,7 @@
       next  8
     ==
   =/  loaded  (~(on-load head bowl) !>(saved))
-  =/  before  !<(state-0 ~(on-save +.loaded bowl))
+  =/  before  !<(current-state ~(on-save +.loaded bowl))
   =/  params  (pairs:enjs:format ~[['enabled' value]])
   =/  frame
     %-  en:json:html
@@ -120,12 +120,12 @@
     ==
   =/  =update:v1:ac  [%messages connection %agent ~[[1 now.bowl frame]]]
   =/  handled  (~(on-agent +.loaded bowl) /acp/watch [%fact %acp-update-1 !>(update)])
-  =/  after  !<(state-0 ~(on-save +.handled bowl))
+  =/  after  !<(current-state ~(on-save +.handled bowl))
   =/  reply  (response -.handled)
   =/  denied  |(?=(^ (decode:admin connection)) &(configure !?=(%b -.value)))
   =/  enabled  &(!denied configure =([%b &] value))
   =/  restored  (~(on-load +.handled bowl) !>(after))
-  =/  reloaded  !<(state-0 ~(on-save +.restored bowl))
+  =/  reloaded  !<(current-state ~(on-save +.restored bowl))
   ;:  weld
       (expect-eq !>(sessions.before) !>(sessions.after))
       (expect-eq !>(records.knowledge.before) !>(records.knowledge.after))

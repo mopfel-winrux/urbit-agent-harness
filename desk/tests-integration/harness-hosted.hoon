@@ -10,7 +10,7 @@
 ++  mobile-models
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.9.23)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  provider-keys.saved  (my ~[['hosted-openrouter' 'fixture-key']])
   =/  loaded  (~(on-load head bowl) !>(saved))
   =/  args
@@ -20,9 +20,9 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-hosted
     !>(`request:hosted`['mobile' 'models' args])
-  =/  state  !<(state-0 ~(on-save +.selected bowl))
+  =/  state  !<(current-state ~(on-save +.selected bowl))
   =/  reloaded  (~(on-load head bowl) !>(state))
-  =/  retained  !<(state-0 ~(on-save +.reloaded bowl))
+  =/  retained  !<(current-state ~(on-save +.reloaded bowl))
   ;:  weld
       (expect !>(model-defaults-set.retained))
       (expect-eq !>('selected') !>(model.defaults.retained))
@@ -34,8 +34,8 @@
 ++  owner-model-provision
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.9.21)
-  =/  loaded  (~(on-load head bowl) !>(*state-0))
-  =/  initial  !<(state-0 ~(on-save +.loaded bowl))
+  =/  loaded  (~(on-load head bowl) !>(*current-state))
+  =/  initial  !<(current-state ~(on-save +.loaded bowl))
   =/  args
     %-  need
     %-  de:json:html
@@ -46,7 +46,7 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-hosted
     !>(`request:hosted`['settings' 'settings' args])
-  =/  saved  !<(state-0 ~(on-save +.selected bowl))
+  =/  saved  !<(current-state ~(on-save +.selected bowl))
   =/  reloaded  (~(on-load head bowl) !>(saved))
   =/  supplied
     %-  need
@@ -56,7 +56,7 @@
     %+  ~(on-poke +.reloaded bowl)
       %harness-hosted
     !>(`request:hosted`['provision' 'provision' supplied])
-  =/  retained  !<(state-0 ~(on-save +.provisioned bowl))
+  =/  retained  !<(current-state ~(on-save +.provisioned bowl))
   ;:  weld
       (expect !>(model-defaults-set.saved))
       (expect-eq !>('owner-model') !>(model.defaults.retained))
@@ -67,7 +67,7 @@
 ++  cleanup-reload
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.9.17)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  api-key.saved  'private'
   =.  provider-keys.saved
     %-  my
@@ -79,9 +79,9 @@
     %+  ~(on-poke +.started bowl)
       %harness-hosted
     !>(`request:hosted`['cleanup' 'clear-credentials' [%o ~]])
-  =/  after  !<(state-0 ~(on-save +.cleared bowl))
+  =/  after  !<(current-state ~(on-save +.cleared bowl))
   =/  reloaded  (~(on-load head bowl) !>(after))
-  =/  retained  !<(state-0 ~(on-save +.reloaded bowl))
+  =/  retained  !<(current-state ~(on-save +.reloaded bowl))
   =/  reply=client-response:iris
     :*  %finished  [200 ~]
         :-  ~
@@ -91,7 +91,7 @@
         ==
     ==
   =/  late  (~(on-arvo +.reloaded bowl) /hosted-auth/pending-cleanup/1 [%iris %http-response reply])
-  =/  late-state  !<(state-0 ~(on-save +.late bowl))
+  =/  late-state  !<(current-state ~(on-save +.late bowl))
   ;:  weld
       (expect-eq !>(~) !>(provider-keys.retained))
       (expect-eq !>('') !>(api-key.retained))
@@ -113,12 +113,12 @@
   =.  our.bowl  ~zod
   =.  src.bowl  ~zod
   =.  now.bowl  ~2026.9.17
-  =/  loaded  (~(on-load head bowl) !>(*state-0))
+  =/  loaded  (~(on-load head bowl) !>(*current-state))
   =/  args  (pairs:enjs:format ~[['provider' %s 'openai'] ['requestId' %s 'integration-login']])
   =/  started  (~(on-poke +.loaded bowl) %harness-hosted !>(`request:hosted`['start' 'start' args]))
-  =/  saved  !<(state-0 ~(on-save +.started bowl))
+  =/  saved  !<(current-state ~(on-save +.started bowl))
   =/  reloaded  (~(on-load head bowl) !>(saved))
-  =/  retained  !<(state-0 ~(on-save +.reloaded bowl))
+  =/  retained  !<(current-state ~(on-save +.reloaded bowl))
   =/  reply=client-response:iris
     :*  %finished  [200 ~]
         :-  ~
@@ -131,22 +131,22 @@
     %+  ~(on-arvo +.reloaded bowl)
       /hosted-auth/integration-login/1
     [%iris %http-response reply]
-  =/  polled  !<(state-0 ~(on-save +.responded bowl))
+  =/  polled  !<(current-state ~(on-save +.responded bowl))
   =/  wake
     %+  ~(on-arvo +.responded bowl(now (add now.bowl ~s5)))
       /hosted-auth-poll/integration-login/1
     [%behn %wake ~]
-  =/  polling  !<(state-0 ~(on-save +.wake bowl))
+  =/  polling  !<(current-state ~(on-save +.wake bowl))
   =/  disconnected
     %+  ~(on-poke +.wake bowl)
       %harness-hosted
     !>(`request:hosted`['disconnect' 'disconnect' args])
-  =/  cleared  !<(state-0 ~(on-save +.disconnected bowl))
+  =/  cleared  !<(current-state ~(on-save +.disconnected bowl))
   =/  late
     %+  ~(on-arvo +.disconnected bowl)
       /hosted-auth/integration-login/2
     [%iris %http-response reply]
-  =/  after  !<(state-0 ~(on-save +.late bowl))
+  =/  after  !<(current-state ~(on-save +.late bowl))
   ;:  weld
       (expect-eq !>(hosted.saved) !>(hosted.retained))
       (expect-eq !>(%poll) !>(phase:(~(got by flows.hosted.polled) 'integration-login')))
@@ -164,7 +164,7 @@
   =.  our.bowl  ~zod
   =.  src.bowl  ~zod
   =.  now.bowl  ~2026.9.17
-  =/  loaded  (~(on-load head bowl) !>(*state-0))
+  =/  loaded  (~(on-load head bowl) !>(*current-state))
   =.  src.bowl  ~nec
   =/  poke
     %-  mule
@@ -179,7 +179,7 @@
 ++  provision-reload
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.9.17)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  local-mcp-seen.saved  1
   =.  defaults.saved  builtin-config:defaults
   =.  model.defaults.saved  'owner-choice'
@@ -194,7 +194,7 @@
     %+  ~(on-poke +.loaded bowl)
       %harness-hosted
     !>(`request:hosted`['provision' 'provision' args])
-  =/  next  !<(state-0 ~(on-save +.applied bowl))
+  =/  next  !<(current-state ~(on-save +.applied bowl))
   ?>  =(fallbacks.defaults.next ~[['openrouter' 'z-ai/glm-5.3-flash:nitro']])
   ::  An explicit empty chain survives subsequent platform provisioning.
   =.  fallbacks.defaults.next  ~
@@ -203,14 +203,14 @@
     %+  ~(on-poke +.reloaded bowl)
       %harness-hosted
     !>(`request:hosted`['again' 'provision' args])
-  =/  after  !<(state-0 ~(on-save +.repeated bowl))
+  =/  after  !<(current-state ~(on-save +.repeated bowl))
   ::  A saved owner choice also takes precedence before initial provisioning.
   =/  chosen  (~(on-poke +.loaded bowl) %harness-action !>(`action:h`[%defaults defaults.saved]))
   =/  provisioned
     %+  ~(on-poke +.chosen bowl)
       %harness-hosted
     !>(`request:hosted`['owner-first' 'provision' args])
-  =/  owner-first  !<(state-0 ~(on-save +.provisioned bowl))
+  =/  owner-first  !<(current-state ~(on-save +.provisioned bowl))
   ;:  weld
       (expect-eq !>(~) !>(fallbacks.defaults.owner-first))
       (expect-eq !>(provider-keys.next) !>(provider-keys.after))
@@ -226,7 +226,7 @@
 ++  owner-tools
   =/  =bowl:gall  *bowl:gall
   =.  bowl  bowl(our ~zod, src ~zod, now ~2026.9.17)
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  local-mcp-seen.saved  1
   =.  mcp-servers.saved  (my ~[['local' ['Local' 'urbit://~zod/mcp-proxy' ~ &]]])
   =/  loaded  (~(on-load head bowl) !>(saved))
@@ -267,7 +267,7 @@
   =.  our.bowl  ~zod
   =.  src.bowl  ~zod
   =.  now.bowl  ~2026.9.17
-  =/  loaded  (~(on-load head bowl) !>(*state-0))
+  =/  loaded  (~(on-load head bowl) !>(*current-state))
   =/  payload
     '{"jsonrpc":"2.0","id":1,"method":"harness/provider/login","params":{"action":"start","provider":"xai","requestId":"xai-integration"}}'
   =/  =update:v1:ac  [%messages 'xai-fixture' %agent ~[[1 now.bowl payload]]]
@@ -291,14 +291,14 @@
     %+  ~(on-arvo +.tokens bowl)
       /hosted-auth/xai-integration/3
     [%iris %http-response (reply '{"data":[{"id":"grok-build"}]}')]
-  =/  saved  !<(state-0 ~(on-save +.verified bowl))
+  =/  saved  !<(current-state ~(on-save +.verified bowl))
   =.  now.bowl  (add now.bowl ~h1)
   =/  reloaded  (~(on-load head bowl) !>(saved))
   =/  payload
     '{"jsonrpc":"2.0","id":2,"method":"harness/provider/models","params":{"provider":"xai","url":"https://cli-chat-proxy.grok.com/v1/models"}}'
   =/  =update:v1:ac  [%messages 'xai-fixture' %agent ~[[2 now.bowl payload]]]
   =/  requested  (~(on-agent +.reloaded bowl) /acp/watch [%fact %acp-update-1 !>(update)])
-  =/  pending  !<(state-0 ~(on-save +.requested bowl))
+  =/  pending  !<(current-state ~(on-save +.requested bowl))
   =/  during  (~(on-load head bowl) !>(pending))
   =/  renewed
     %+  ~(on-arvo +.during bowl)
@@ -307,7 +307,7 @@
         %-  reply
         '{"access_token":"ROTATED_ACCESS","refresh_token":"ROTATED_REFRESH","expires_in":3600}'
     ==
-  =/  after  !<(state-0 ~(on-save +.renewed bowl))
+  =/  after  !<(current-state ~(on-save +.renewed bowl))
   =/  requests
     %+  murn  -.renewed
     |=  c=card:agent:gall

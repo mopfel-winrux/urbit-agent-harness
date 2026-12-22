@@ -117,14 +117,23 @@ default only when that candidate has no known capacity. A smaller reported limit
 always takes precedence. Credential changes invalidate cached capacity until
 metadata for the selected credentials arrives.
 
-Before inference, compaction compares the usage-based context budget with
-`window - output-budget - floor(window / 10)`. Requests above this threshold
-are summarized first. The window follows the session's model configuration,
-so switching models changes the next decision.
+Use `/context` to see the configured capacity, working window and input budget.
+The default working window uses the provider's preferred `context_window`
+when available and otherwise targets 272,000 tokens. It never exceeds the
+configured capacity. `/context long` uses the full configured window for this
+conversation. `/context default` restores the working target. Connected runners
+use the full configured window.
 
-Selection aims to retain recent exchanges using one third of the input budget,
-alongside summaries and other prompt material. The resulting request is measured
-again. There is no separate fixed context cap or UI context-size control.
+Automatic compaction targets the working window after reserving output and
+safety headroom. It aims to retain one third of the input budget as recent
+exchanges, up to 32,000 tokens. When the summary model cannot fit the source,
+a request that fits the answer model's full budget can still proceed.
+
+The provider receives previews for large tool results and shorter references
+for older batches of web results. Each reference gives an event number for
+`lcm_read`. Follow `nextOffset` to recover the complete result. A conversation
+can read its own tool results while indexing catches up. Connected runners
+keep their exact history.
 
 Selection first chooses complete historical exchanges while keeping the latest
 completed exchange and unanswered input. If no older exchange is available, it
@@ -133,8 +142,9 @@ turn's user input verbatim. A parallel tool batch is eligible only after every
 call has a result. Tool calls and their results stay together. A recent-tail
 budget target selects the prefix, which must fit the summary request's budget.
 On already-short history, explicit compaction selects the older exchanges
-together. An indivisible oversized tool batch fails locally; there is no
-automatic large-artifact projection to make it fit.
+together. A large completed exchange can also split at a completed tool
+batch when the summary model needs a smaller source. An indivisible batch
+must fit the summary model for compaction to proceed.
 
 If a provider rejects the context size before streaming an answer, Harness
 tries automatic compaction. A retry on the same route requires a smaller

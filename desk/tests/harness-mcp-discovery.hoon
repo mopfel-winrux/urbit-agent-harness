@@ -83,12 +83,26 @@
       (expect-eq !>('page2') !>((str:w next 'cursor')))
       (expect-eq !>(`json`[%a ~]) !>((need (get:w result 'tools'))))
   ==
+++  test-mcp-requires-the-selected-schema-and-object-arguments
+  =/  run  ~(. effects [*bowl:gall ~])
+  =/  valid
+    |=  [name=@t args=@t]
+    ?=(^ (mcp-payload:run ['c' name args]))
+  %-  expect
+  !>  ?&  !(valid 'describe_mcp_tool' '{"server":"a"}')
+          !(valid 'list_mcp_tools' '{"server":"a","name":"test"}')
+          !(valid 'call_mcp_tool' '{"name":"test"}')
+          !(valid 'call_mcp_tool' '{"name":"test","arguments":"[]"}')
+          (valid 'call_mcp_tool' '{"name":"test","arguments":"{}"}')
+      ==
 ++  test-pagination-only-forwards-the-opaque-server-cursor
   =/  run  ~(. effects [*bowl:gall ~])
   =/  payload
     %-  need
     %-  mcp-payload:run
-    ['c' 'list_mcp_tools' '{"server":"local","name":"tool-1","cursor":"opaque/+==","offset":"50"}']
+    :*  'c'  'describe_mcp_tool'
+        '{"server":"local","name":"tool-1","cursor":"opaque/+==","offset":"50"}'
+    ==
   %+  expect-eq
     !>((need (de:json:html '{"cursor":"opaque/+=="}')))
   !>((need (get:w payload 'params')))

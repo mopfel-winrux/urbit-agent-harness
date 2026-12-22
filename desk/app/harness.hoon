@@ -76,7 +76,7 @@
 ::  Release metadata is a short-lived cache outside the saved state.
 =|  codex-catalog=(unit [expires=@da url=@t])
 =|  codex-refresh=(unit [dest=wire at=@da])
-=|  state-0
+=|  current-state
 =*  state  -
 ^-  agent:gall
 =<
@@ -95,7 +95,7 @@
         =*  updated  +.result
         =.  codex-catalog  codex-catalog.updated
         =.  codex-refresh  codex-refresh.updated
-        =/  saved  !<(state-0 on-save:updated)
+        =/  saved  !<(current-state on-save:updated)
         =/  before-writes  writes.workspace
         =/  before-workspace  workspace
         =/  before-notes  workspace-notes
@@ -178,7 +178,7 @@
     |=  old-vase=vase
     =.  codex-catalog  ~
     =.  codex-refresh  ~
-    =/  new=state-0  (load:storage old-vase)
+    =/  new=current-state  (load:storage old-vase)
     =.  state  new(corpus-wake ~, schedule-wake ~)
     =.  wake.knowledge  ~
     =.  runners
@@ -385,7 +385,7 @@
           [%x %workspace ~]
         ``noun+!>(workspace)
           [%x %cron ~]
-        ``json+!>((list-json:schedule-lib schedules hands ~))
+        ``json+!>((list-json:schedule-lib schedules hands ~ schedule-checkpoints))
           [%x %cron-session @ ~]
         ``noun+!>((for-session:schedule-lib schedules i.t.t.path))
           [%x %cron-authority @ ~]
@@ -1051,11 +1051,26 @@
   =^  restricted  state  (handle-action [%config run-sid.job cfg(tools ~) js-timeout])
   [(weld cards restricted) state]
 ::
+::  A connected runner accepts only extensions of the transcript it saved.
+++  runner-context-error
+  'Connected runners require contextMode "continuous". Choose a different route for isolation.'
+++  schedule-route-conflict
+  |=  sid=session-id:h
+  ^-  ?
+  &((~(has by schedule-checkpoints) sid) (schedule-connected sid))
+++  schedule-connected
+  |=  sid=session-id:h
+  ^-  ?
+  =/  session  (~(get by sessions) sid)
+  ?~  session  |
+  =/  own  config:(play:hl log.u.session)
+  ?=(^ (route:runner-lib url:own))
+::
 ++  schedule-call
   |=  action=action:cr
   ^-  [result=(each json @t) cards=(list card) new=_state]
   ?:  ?=(%list -.action)
-    [[%& (list-json:schedule-lib schedules hands binding.action)] ~ state]
+    [[%& (list-json:schedule-lib schedules hands binding.action schedule-checkpoints)] ~ state]
   ?:  ?=(%add -.action)
     (schedule-add action)
   =/  key=@uv
@@ -1071,9 +1086,10 @@
   ?~  job  [[%| 'Unknown schedule ID'] ~ state]
   ?:  ?=(%pause -.action)
     ?.  =(%active state.u.job)
-      [[%& (one-json:schedule-lib key u.job hands)] ~ state]
+      [[%& (one-json:schedule-lib key u.job hands schedule-checkpoints)] ~ state]
     =^  cards  state  (stop-schedule key u.job %paused 'Paused by request')
-    [[%& (one-json:schedule-lib key (~(got by schedules) key) hands)] cards state]
+    =/  current  (~(got by schedules) key)
+    [[%& (one-json:schedule-lib key current hands schedule-checkpoints)] cards state]
   ?:  ?=(%edit -.action)
     (schedule-edit action u.job)
   ?:  ?=(%retry -.action)
@@ -1089,7 +1105,7 @@
       %cancelled
       'Cancelled by the source conversation or owner'
     ==
-  [[%& (list-json:schedule-lib schedules hands ~)] cards state]
+  [[%& (list-json:schedule-lib schedules hands ~ schedule-checkpoints)] cards state]
 ::
 ++  schedule-add
   |=  action=action:cr
@@ -1101,7 +1117,7 @@
   ?^  prior
     ?.  =(fingerprint.u.prior (fingerprint:schedule-lib action))
       [[%| 'Schedule ID already belongs to a different request'] ~ state]
-    [[%& (one-json:schedule-lib id.action u.prior hands)] ~ state]
+    [[%& (one-json:schedule-lib id.action u.prior hands schedule-checkpoints)] ~ state]
   ?:  (gte ~(wyt by schedules) 64)
     [[%| 'Schedule capacity reached; clear settled jobs in Settings'] ~ state]
   =/  source  (~(get by bindings.hands) binding.action)
@@ -1126,12 +1142,19 @@
         ~  state
     ==
   =/  job=schedule:cr  p.parsed
+  =/  connected  ?=(^ (route:runner-lib url:config))
+  =/  isolated  (mole |.((isolated:schedule-lib kind.job args.action connected)))
+  ?~  isolated
+    ?:  connected  [[%| runner-context-error] ~ state]
+    [[%| 'Only recurring prompts accept contextMode, either isolated or continuous'] ~ state]
   ?.  (schedule-source-live job)
     [[%| 'Source hand authority is unavailable'] ~ state]
   ?:  (~(has by sessions) run-sid.job)
     [[%| 'Scheduled conversation ID already exists'] ~ state]
   ::  Commit the job with a separate conversation and a tool ceiling derived
   ::  from its source. Literal reminders have no model tools.
+  =?  schedule-checkpoints  u.isolated
+    (~(put by schedule-checkpoints) run-sid.job ~)
   =.  schedules  (~(put by schedules) id.action job)
   =.  tools.config  ?:(=(%reminder kind.job) ~ (scheduled-tools:ht grants))
   =.  system.config
@@ -1154,7 +1177,18 @@
     ==
   ?>  ?=(%& -.bound)
   =.  hands  db.p.bound
-  [[%& (one-json:schedule-lib id.action job hands)] created state]
+  [[%& (one-json:schedule-lib id.action job hands schedule-checkpoints)] created state]
+::
+::  A conversion starts with the new cadence's default. Other edits keep
+::  the existing choice, including continuous history on upgraded jobs.
+::
+++  edited-checkpoints
+  |=  [before=schedule:cr after=schedule:cr]
+  ^-  checkpoints:schedule-lib
+  ?:  =(=(*pattern:cr pattern.before) =(*pattern:cr pattern.after))  schedule-checkpoints
+  ?:  |(=(*pattern:cr pattern.after) (schedule-connected run-sid.after))
+    (~(del by schedule-checkpoints) run-sid.after)
+  (~(put by schedule-checkpoints) run-sid.after ~)
 ::
 ++  schedule-edit
   |=  [action=action:cr job=schedule:cr]
@@ -1165,6 +1199,8 @@
   ?:  (busy:schedule-lib (job-value:schedule-lib job) hands)
     [[%| 'Work or delivery is still pending; edit after it settles'] ~ state]
   ?.  ?=(%o -.args.action)  [[%| 'Expected schedule arguments'] ~ state]
+  ?:  (~(has by p.args.action) 'contextMode')
+    [[%| 'contextMode is set only when creating a schedule'] ~ state]
   =/  enabled  (~(get by p.args.action) 'enabled')
   ?.  ?=(?(~ [~ %b ?]) enabled)  [[%| 'enabled must be true or false'] ~ state]
   =/  stopped  ?=(?(%paused %cancelled) state.job)
@@ -1183,9 +1219,11 @@
   =/  changed  u.parsed
   ?:  =(`[%b |] enabled)
     ?:  &(toggle !=(%active state.job))
-      [[%& (one-json:schedule-lib id.action job hands)] ~ state]
+      [[%& (one-json:schedule-lib id.action job hands schedule-checkpoints)] ~ state]
+    =.  schedule-checkpoints  (edited-checkpoints job changed)
     =^  cards  state  (stop-schedule id.action changed %paused 'Paused by request')
-    [[%& (one-json:schedule-lib id.action (~(got by schedules) id.action) hands)] cards state]
+    =/  current  (~(got by schedules) id.action)
+    [[%& (one-json:schedule-lib id.action current hands schedule-checkpoints)] cards state]
   ?:  &(toggle !stopped)  [[%| 'Only a stopped schedule can resume'] ~ state]
   =/  at=(unit @da)  ?:(toggle (resume-at:schedule-lib changed now.bowl) `next.changed)
   ?~  at  [[%| 'No future run remains. Provide new timing and content.'] ~ state]
@@ -1196,6 +1234,7 @@
           =([hand.job destination.job run-sid.job ~[actor.job] enabled.u.binding] u.binding)
       ==
     [[%| 'The original run conversation or binding is unavailable'] ~ state]
+  =.  schedule-checkpoints  (edited-checkpoints job changed)
   =.  schedules  (~(put by schedules) id.action changed)
   =^  cards  state
     ?.  stopped  `state
@@ -1205,12 +1244,13 @@
     =/  cfg  config:(play:hl log:(need-session run-sid.job))
     =.  tools.cfg  ?:(=(%reminder kind.job) ~ (scheduled-tools:ht tools.job))
     (handle-action [%config run-sid.job cfg js-timeout])
-  [[%& (one-json:schedule-lib id.action changed hands)] cards state]
+  [[%& (one-json:schedule-lib id.action changed hands schedule-checkpoints)] cards state]
 ::
 ++  schedule-retry
   |=  [action=action:cr job=schedule:cr]
   ^-  [result=(each json @t) cards=(list card) new=_state]
   ?>  ?=(%retry -.action)
+  ?:  (schedule-route-conflict run-sid.job)  [[%| runner-context-error] ~ state]
   ?.  ?&  =(last.job `input.action)
           (retryable:schedule-lib (job-value:schedule-lib job) hands)
           (schedule-live job)
@@ -1242,7 +1282,7 @@
   =.  hands  (start:hd db.p.admitted run-sid.job input)
   =.  schedules  (~(put by schedules) id.action job(last `input))
   =^  cards  state  (handle-action [%retry run-sid.job])
-  [[%& (list-json:schedule-lib schedules hands ~)] cards state]
+  [[%& (list-json:schedule-lib schedules hands ~ schedule-checkpoints)] cards state]
 ::
 ++  schedule-delete
   |=  [action=action:cr job=schedule:cr]
@@ -1251,8 +1291,9 @@
   ?:  (busy:schedule-lib (job-value:schedule-lib job) hands)
     [[%| 'Work or delivery is still pending; cancel first and delete after it settles'] ~ state]
   =^  cards  state  (stop-schedule id.action job %cancelled 'Schedule deleted')
+  =.  schedule-checkpoints  (~(del by schedule-checkpoints) run-sid.job)
   =.  schedules  (~(del by schedules) id.action)
-  [[%& (list-json:schedule-lib schedules hands ~)] cards state]
+  [[%& (list-json:schedule-lib schedules hands ~ schedule-checkpoints)] cards state]
 ::
 ++  schedule-clear
   |=  [action=action:cr job=schedule:cr]
@@ -1267,8 +1308,9 @@
         ~  state
     ==
   =^  cards  state  (stop-schedule id.action job %cancelled 'Cleared in owner settings')
+  =.  schedule-checkpoints  (~(del by schedule-checkpoints) run-sid.job)
   =.  schedules  (~(del by schedules) id.action)
-  [[%& (list-json:schedule-lib schedules hands ~)] cards state]
+  [[%& (list-json:schedule-lib schedules hands ~ schedule-checkpoints)] cards state]
 ::
 ++  schedule-tool
   |=  request=tool-request:adapter
@@ -1302,7 +1344,7 @@
           ~  state
       ==
     ?:  =('cron_list' name.call.request)
-      [[%& (list-json:schedule-lib visible hands ~)] ~ state]
+      [[%& (list-json:schedule-lib visible hands ~ schedule-checkpoints)] ~ state]
     ?:  %+  lien  `(list @t)`~['cron_remove' 'cron_pause' 'cron_update' 'cron_delete' 'cron_retry']
         |=(name=@t =(name name.call.request))
       =/  id
@@ -1313,17 +1355,7 @@
       =/  change
         %-  mule
         |.
-        ^-  action:cr
-        ?:  =('cron_pause' name.call.request)  [%pause p.id]
-        ?:  =('cron_remove' name.call.request)  [%cancel p.id]
-        ?:  =('cron_delete' name.call.request)  [%delete p.id]
-        ?:  =('cron_retry' name.call.request)
-          [%retry p.id (slav %uv ((ot:dejs:format ~[input+so:dejs:format]) u.parsed))]
-        =/  fields=[revision=@t args=json]
-          %.  u.parsed
-          %-  ot:dejs:format
-          ~[revision+so:dejs:format args+|=(value=json value)]
-        [%edit p.id (slav %uv revision.fields) args.fields]
+        (change:schedule-lib name.call.request p.id u.parsed)
       ?.  ?=(%& -.change)
         :*  [%| 'Invalid schedule change; read cron_list for its current revision and lastInput']  ~
             state
@@ -1333,7 +1365,14 @@
       ::  Do not return the owner-wide mutation response to a scoped caller.
       =/  job  (~(get by schedules.new.handled) p.id)
       %*  .  handled
-        result  [%& ?~(job ~ (one-json:schedule-lib p.id u.job hands.new.handled))]
+        result  :-  %&
+                ?~  job  ~
+                %:  one-json:schedule-lib
+                  p.id
+                  u.job
+                  hands.new.handled
+                  schedule-checkpoints.new.handled
+                ==
       ==
     %-  schedule-call
     :*  %add
@@ -1635,7 +1674,7 @@
         ==
         state
     ==
-  =/  saved=state-0  state
+  =/  saved=current-state  state
   =/  next  saved(workspace-notes workspace-notes.saved(pending ~))
   =.  workspace.next
     %:  record:workspace-lib
@@ -1662,7 +1701,7 @@
   ^-  (quip card _state)
   ?~  pending.workspace-notes  `state
   =/  pending  u.pending.workspace-notes
-  =/  saved=state-0  state
+  =/  saved=current-state  state
   =/  next
     saved(workspace-notes workspace-notes.saved(pending ?:(uncertain `pending(uncertain &) ~)))
   [~[(notes-reply reply.pending [%| message])] next]
@@ -1814,7 +1853,7 @@
     %+  notes-failed
       'Notes confirmed a result, but its current document could not be read. Do not repeat the operation.'
     &
-  =/  saved=state-0  state
+  =/  saved=current-state  state
   =/  next  saved(workspace db.p.resolved, workspace-notes native.p.resolved)
   =/  artifact  (~(got by artifacts.workspace.next) artifact.pending)
   =/  result
@@ -2689,6 +2728,9 @@
   ?~  pending  [cards state]
   =/  [id=@uv job=schedule:cr]  i.pending
   ?.  ?=(?(%active %complete) state.job)  $(pending t.pending)
+  ?:  (schedule-route-conflict run-sid.job)
+    =^  stopped  state  (stop-schedule id job %paused runner-context-error)
+    $(pending t.pending, cards (weld cards stopped))
   ?.  (schedule-live job)
     =^  stopped  state
       %:  stop-schedule
@@ -2948,10 +2990,12 @@
     [%| 'Expected scope, eventCount and a valid offset.']
   ?:  =('harness/corpus/expand' method)
     (expand:corpus-json corpus allowed u.scope u.at u.offset)
-  (read:corpus-json corpus allowed u.scope u.at u.offset)
+  (read-point:corpus-json corpus allowed u.scope u.at u.offset default-scope)
 ::
 ++  corpus-tool
-  |=  [sid=session-id:h session=session:h call=tool-call:h tools=(list tool-grant:h)]
+  |=  $:  sid=session-id:h  session=session:h  call=tool-call:h
+          tools=(list tool-grant:h)  saved=(list tool-grant:h)
+      ==
   ^-  @t
   =/  params  (de:json:html args.call)
   ?.  ?=([~ %o *] params)  'error: recall arguments must be a JSON object'
@@ -2960,6 +3004,7 @@
     ::  Cross-conversation recall is an explicit owner-conversation grant,
     ::  never ambient authority inherited by a social or delegated input.
     ?:  ?&  (lien tools |=(grant=tool-grant:h =(grant %corpus)))
+            (lien saved |=(grant=tool-grant:h =(grant %corpus)))
             !(social-context:hl log.session)
             ?=(~ (delegation:hl log.session))
         ==
@@ -4029,17 +4074,11 @@
   ::  An explicit model-only update, atomic with respect to grant changes.
   ::  Keep this conversation's instructions, history and tool authority.
   =/  config  config:(play:hl log.u.current)
-  =.  config
-    %=  config
-      url  url.defaults
-      model  model.defaults
-      key  ''
-      headers  headers.defaults
-      max-context  max-context.defaults
-    ==
+  =.  config  (follow:command config defaults)
   =^  configured  state
     %-  handle-action
     [%config u.sid config (fall (~(get by js-timeouts) u.sid) js-timeout)]
+  =.  model-overrides  (~(del in model-overrides) u.sid)
   (acp-respond rpc configured (config-json:hj config))
 ::
 ++  acp-session-configure
@@ -4170,6 +4209,10 @@
   ::  therefore does not invent ancestry in the session history.
   ::
   =.  sessions  (~(put by sessions) u.name current)
+  =?  model-overrides  (~(has in model-overrides) u.sid)
+    (~(put in model-overrides) u.name)
+  =?  long-contexts  (~(has in long-contexts) u.sid)
+    (~(put in long-contexts) u.name)
   =.  corpus  (rename:corpus-lib corpus u.sid u.name)
   =^  deleted  state  (handle-action [%delete u.sid])
   :_  state
@@ -4305,7 +4348,34 @@
         at.observation
         [%user text.observation]
     ==
-  (admit sid u.current event)
+  ::  A retry resumes its request directly. Only admission of a new
+  ::  occurrence starts a fresh transcript, preserving the session journal.
+  =/  prior  (~(get by schedule-checkpoints) sid)
+  ?~  prior  (admit sid u.current event)
+  =/  session  u.current
+  =^  reset  session  (record-all sid session (fresh-context:schedule-lib u.id u.prior))
+  =^  admitted  state  (admit sid session event)
+  [(weld reset admitted) state]
+::  Resolve the model once on admission. Provider retries and child work
+::  use the configuration already recorded for this turn.
+++  main-config
+  |=  [sid=session-id:h source=input-source:h]
+  ^-  (unit config:h)
+  =/  tlon
+    ?:  ?=(%hand -.source)  =('tlon' hand.source)
+    ?.  ?=(?(%poke %acp) -.source)  |
+    %+  lien  ~(val by bindings.hands)
+    |=  binding=binding:hh
+    &(enabled.binding =(sid sid.binding) =('tlon' hand.binding))
+  ?.  tlon  ~
+  ?.  .^(? %gu /(scot %p our.bowl)/harness-tlon/(scot %da now.bowl)/$)  ~
+  =/  parent
+    .^((unit @t) %gx /(scot %p our.bowl)/harness-tlon/(scot %da now.bowl)/main/[sid]/noun)
+  ?~  parent  ~
+  =/  found  (~(get by sessions) u.parent)
+  ?~  found  ~
+  `config:(play:hl log.u.found)
+::
 ::  Shared human ingress. Commands produce an ordinary terminal assistant
 ::  item and their own audit event. /compact alone admits a summary request.
 ++  admit
@@ -4313,31 +4383,54 @@
   ^-  (quip card _state)
   ?>  ?=(%input-received -.event)
   ?>  ?=(%user -.item.input.event)
+  =/  parent  (main-config sid source.input.event)
+  =/  base  (fall parent defaults)
+  =/  changes=(list event:h)
+    ?:  |(?=(~ parent) (~(has in model-overrides) sid))  ~
+    =/  own  config:(play:hl log.session)
+    =/  next  (follow:command own base)
+    ?:  =(own next)  ~
+    ~[[%config-replaced next]]
+  =^  changed  session  (record-all sid session changes)
+  =^  admitted  state  (admit-with sid session event base)
+  [(weld changed admitted) state]
+::
+++  admit-memory
+  |=  [sid=session-id:h session=session:h event=event:h parsed=command:command]
+  ^-  (quip card _state)
+  ?>  ?=(%input-received -.event)
+  =/  view  (play:hl log.session)
+  =/  =source:memory-types
+    [sid id.input.event +(revision.view) at.input.event (actor:memory input.event)]
+  =/  result
+    (command:memory-json knowledge source name.parsed arg.parsed)
+  =.  knowledge  db.result
+  =/  edits=(list event:h)
+    ?~  edit.result  ~
+    ~[[%memory-set name.u.edit.result body.u.edit.result]]
+  =/  events
+    %+  weld
+      ~[event]
+    (snoc edits [%command-completed id.input.event name.parsed body.result])
+  =^  recorded  session  (record-all sid session events)
+  =?  cursors.knowledge
+    ?&  =('memory' name.parsed)
+        |(=('on' arg.parsed) =('off' arg.parsed))
+    ==
+    (~(put by cursors.knowledge) sid log.session)
+  =^  driven  state  (drive-put sid session)
+  [(weld recorded driven) state]
+::
+++  admit-with
+  |=  [sid=session-id:h session=session:h event=event:h base=config:h]
+  ^-  (quip card _state)
+  ?>  ?=(%input-received -.event)
+  ?>  ?=(%user -.item.input.event)
   =/  parsed-command  (parse:command body.item.input.event)
   ?:  ?&  ?=(^ parsed-command)
           ?=(?(%memory %remember %forget) name.u.parsed-command)
       ==
-    =/  view  (play:hl log.session)
-    =/  =source:memory-types
-      [sid id.input.event +(revision.view) at.input.event (actor:memory input.event)]
-    =/  result
-      (command:memory-json knowledge source name.u.parsed-command arg.u.parsed-command)
-    =.  knowledge  db.result
-    =/  edits=(list event:h)
-      ?~  edit.result  ~
-      ~[[%memory-set name.u.edit.result body.u.edit.result]]
-    =/  events
-      %+  weld
-        ~[event]
-      (snoc edits [%command-completed id.input.event name.u.parsed-command body.result])
-    =^  recorded  session  (record-all sid session events)
-    =?  cursors.knowledge
-      ?&  =('memory' name.u.parsed-command)
-          |(=('on' arg.u.parsed-command) =('off' arg.u.parsed-command))
-      ==
-      (~(put by cursors.knowledge) sid log.session)
-    =^  driven  state  (drive-put sid session)
-    [(weld recorded driven) state]
+    (admit-memory sid session event u.parsed-command)
   ?:  &(?=(^ parsed-command) =('work' name.u.parsed-command))
     =^  recorded  session  (record-all sid session ~[event])
     =.  sessions  (~(put by sessions) sid session)
@@ -4350,7 +4443,7 @@
     [:(weld recorded cards.handled completed driven) state]
   ?:  =(`['compact' ''] parsed-command)
     =^  recorded  session  (record-all sid session ~[event])
-    =/  compacted  (start-compaction sid session `id.input.event |)
+    =/  compacted  (start-compaction sid session `id.input.event %manual)
     =/  started  cards.compacted
     =.  session  session.compacted
     =.  knowledge  knowledge.compacted
@@ -4370,19 +4463,40 @@
     ?~  reference  events
     ?:  (gth (met 3 u.reference) 8.192)  events
     [[%context-received id.input.event u.reference] events]
+  =?  long-contexts  &(?=(^ parsed-command) =('context' name.u.parsed-command))
+    ?+  arg.u.parsed-command  long-contexts
+      %long  (~(put in long-contexts) sid)
+      %default  (~(del in long-contexts) sid)
+    ==
   =?  events  ?=(^ parsed-command)
     =/  view  (memory-view sid (play:hl log.session))
+    =/  context-command  =('context' name.u.parsed-command)
+    =/  capacity  max-context.config.view
+    =?  max-context.config.view  context-command  ((window-for sid) config.view)
     =/  result
       %:  evaluate:command
         u.parsed-command
         view
-        defaults
+        base
         (skills-visible sid skills)
         log.session
+      ==
+    =?  body.result
+      &(context-command |(=('' arg.u.parsed-command) ?=(?(%long %default) arg.u.parsed-command)))
+      %+  rap  3
+      :~  body.result  '\0aConfigured model window: '  (scot %ud capacity)
+          ?:((~(has in long-contexts) sid) '\0aMode: long' '\0aMode: default')
       ==
     %+  snoc
       (weld events events.result)
     [%command-completed id.input.event name.u.parsed-command body.result]
+  =?  model-overrides
+    ?&  ?=(^ parsed-command)
+        =('model' name.u.parsed-command)
+        (lien events |=(e=event:h ?=(%config-replaced -.e)))
+    ==
+    ?:  =('default' arg.u.parsed-command)  (~(del in model-overrides) sid)
+    (~(put in model-overrides) sid)
   =^  recorded  session  (record-all sid session events)
   =^  driven  state  (drive-put sid session)
   [(weld recorded driven) state]
@@ -4421,6 +4535,14 @@
       message.failure
       %reply  body.u.result
     ==
+  =/  prior  (~(get by schedule-checkpoints) sid)
+  =?  schedule-checkpoints  ?=(^ prior)
+    ::  A retry keeps the original admission. Changes after the run began
+    ::  might not have been seen by the time it finished.
+    =/  input  (current-input:admin log.u.current)
+    ?~  input  schedule-checkpoints
+    %+  ~(put by schedule-checkpoints)  sid
+    (settled:schedule-lib u.prior u.result at.u.input)
   =.  hands  (finish:hd hands sid -.u.result body)
   (hand-pump sid)
 ::
@@ -4535,7 +4657,7 @@
   =/  session  (need-session sid.action)
   =/  view  (play:hl log.session)
   ?:  |(?=(^ pending.view) !=(~ wait.view))  `state
-  =/  compacted  (start-compaction sid.action session ~ |)
+  =/  compacted  (start-compaction sid.action session ~ %manual)
   =/  cards  cards.compacted
   =.  session  session.compacted
   =.  knowledge  knowledge.compacted
@@ -4590,7 +4712,7 @@
     ?.  ?|  =(u.name 'http_fetch')
             =(u.name 'curl')
             =(u.name 'web_search')
-            =(u.name 'list_mcp_tools')
+            (mcp-discovery:ht u.name)
             =(u.name 'call_mcp_tool')
         ==
       ~
@@ -4679,6 +4801,9 @@
     %-  ~(gas by *(map [session-id:h @ud] stream-progress))
     (skip ~(tap by streams) |=([[s=session-id:h @ud] stream-progress] =(s sid)))
   =.  cards  (weld cards (shadow-del-card sid))
+  =.  schedule-checkpoints  (~(del by schedule-checkpoints) sid)
+  =.  model-overrides  (~(del in model-overrides) sid)
+  =.  long-contexts  (~(del in long-contexts) sid)
   =.  sessions  (~(del by sessions) sid)
   ::  End the pending ACP request and close session subscriptions.
   =/  prompt  (~(get by acp-prompts) sid)
@@ -4708,6 +4833,9 @@
   =?  provider-keys  !=('' key.config)
     (put-key:auth provider-keys (credential-for-url:auth url.config) key.config)
   =.  config  config(key '')
+  =/  before  config:(play:hl log.session)
+  =?  model-overrides  !=([url.config model.config] [url.before model.before])
+    (~(put in model-overrides) sid.action)
   =.  js-timeouts  (~(put by js-timeouts) sid.action js-timeout.action)
   =^  recorded  session
     (record-all sid.action session ~[[%config-replaced config]])
@@ -5135,13 +5263,16 @@
     =.  tools.config.view  (execution-tools sid tools.config.view)
     =/  decision
       ?:  (~(has by peer-active) sid)  (step:peer-rpc view)
-      (next:hs view (skills-visible sid skills) log.session)
+      (next-within:hs view (skills-visible sid skills) log.session ((window-for sid) config.view))
     ?~  decision
       =.  knowledge  (enqueue:memory-capture knowledge sid session projection now.bowl)
       [cards session skills staged search-requests knowledge]
     ?-  -.u.decision
         %tools
-      =/  batch  (roll calls.u.decision (execute-tool view (steps-since-input:hl log.session)))
+      =/  batch
+        %+  roll
+          calls.u.decision
+        (execute-tool view tools.config.projection (steps-since-input:hl log.session))
       =.  skills  skills.batch
       =.  staged  staged.batch
       =.  search-requests  search-requests.batch
@@ -5154,7 +5285,7 @@
       [(weld cards requested) session skills staged search-requests knowledge]
     ::
         %compact
-      =/  compacted  (start-compaction sid session ~ &)
+      =/  compacted  (start-compaction sid session ~ %automatic)
       =/  requested  cards.compacted
       =.  session  session.compacted
       =.  knowledge  knowledge.compacted
@@ -5169,7 +5300,7 @@
   ::  identity and return cards; their results enter through another event.
   ::
   ++  execute-tool
-    |=  [=view:h since=@ud]
+    |=  [=view:h saved=(list tool-grant:h) since=@ud]
     |:  [ call=*tool-call:h
           batch=[ events=*(list event:h)
                   cards=*(list card)
@@ -5187,7 +5318,7 @@
         (complete 'rejected: tool is not granted for this session')
       ?:  =('memory' name.call)  memory-tool
       ?:  |(=('lcm_search' name.call) =('lcm_read' name.call) =('lcm_expand' name.call))
-        (complete (corpus-tool sid session call tools.config.view))
+        (complete (corpus-tool sid session call tools.config.view saved))
       ?:  =('list_peer_access' name.call)
         (complete (en:json:html (list-json:peer-access remote-access)))
       ?:  &(=('harness_admin' name.call) =(`'help' (tool-str:effects args.call 'method')))
@@ -5226,7 +5357,7 @@
       =/  async=(unit (unit card))
         ?:  =('http_fetch' name.call)  `(fetch-card:effects sid next-req.session call)
         ?:  =('curl' name.call)  `(request-card:curl:ht sid next-req.session call)
-        ?:  |(=('list_mcp_tools' name.call) =('call_mcp_tool' name.call))
+        ?:  (mcp-request:ht name.call)
           `(mcp-card:effects sid next-req.session call tools.config.view)
         ?:  =('run_subagent' name.call)  `(spawn-card:effects sid next-req.session call)
         ?:  =('ask_peer' name.call)  `(ask-peer-card:effects sid next-req.session call)
@@ -5329,10 +5460,11 @@
 ::  Iris finishes. A command is acknowledged only after completion (or refusal).
 ::  With turn set, a refusal ends an unanswered turn: a terminal size failure.
 ++  start-compaction
-  |=  [sid=session-id:h =session:h input=(unit input-id:h) turn=?]
+  |=  [sid=session-id:h =session:h input=(unit input-id:h) cause=?(%manual %automatic %recovery)]
   ^-  [cards=(list card) session=session:h knowledge=state:memory-types]
   =/  view  (play:hl log.session)
   =/  visible  (skills-visible sid skills)
+  =/  turn  !=(%manual cause)
   =/  leaf  (fall compaction.summary-models defaults)
   =/  branch  (fall lcm.summary-models defaults)
   ::  Summarization cannot weaken the conversation's routing restriction.
@@ -5342,10 +5474,18 @@
   =.  zdr.branch  |(zdr.branch zdr.config.view)
   =/  planned
     %:  plan:lcm-context
-      view  (lent log.session)  input  leaf  branch
+      view(max-context.config ((window-for sid) config.view))
+      (lent log.session)  input  leaf  branch
       |=(candidate=view:h (estimate:hp candidate %compaction visible))
     ==
   ?:  ?=(%| -.planned)
+    ::  A working target alone cannot strand an otherwise valid request.
+    =/  soft  &(=(%automatic cause) (lth ((window-for sid) config.view) max-context.config.view))
+    =/  live  (memory-view sid view)
+    =.  tools.config.live  (execution-tools sid tools.config.live)
+    ?:  &(soft ?=([~ %turn *] (next:hs live visible log.session)))
+      =^  cards  session  (issue-llm sid session %turn live)
+      [cards session knowledge]
     =/  =event:h
       ?^  input  [%command-completed u.input 'compact' p.planned]
       ::  Below the attempt limit, a pending group or an earlier exchange is
@@ -5503,6 +5643,11 @@
   %+  turn  ~(tap in (silt (credentials:model-context config)))
   |=(credential=@t (context-request credential))
 ::
+++  window-for
+  |=  sid=session-id:h
+  |=  cfg=config:h
+  (working:model-context cfg provider-keys model-defaults (~(has in long-contexts) sid))
+::
 ++  refresh-model-contexts
   ^-  (list card)
   ::  Reload resolves every configured route once, including conversations
@@ -5531,7 +5676,10 @@
   ?~  windows
     ~&  [%harness-model-context-unavailable credential]
     `state
-  =.  model-contexts  (remember:model-context model-contexts provider-keys credential u.windows)
+  =.  model-contexts
+    (remember:model-context model-contexts provider-keys credential limits.u.windows)
+  =.  model-defaults
+    (remember:model-context model-defaults provider-keys credential preferred.u.windows)
   =/  apply  |=(config=config:h (resolve:model-context config provider-keys model-contexts))
   =.  defaults  (apply defaults)
   =.  peer-base  (bind peer-base apply)
@@ -5731,7 +5879,7 @@
     ::  checkpoint re-issues the turn, or the planner's refusal halts it.
     =/  compacted=[cards=(list card) =session:h knowledge=state:memory-types]
       ?.  recover  [~ session knowledge]
-      (start-compaction sid session ~ &)
+      (start-compaction sid session ~ %recovery)
     =.  session  session.compacted
     =.  knowledge  knowledge.compacted
     =^  driven  state  (drive-put sid session)
@@ -6355,7 +6503,7 @@
   ?.  (request-current:hl u.found `generation call-id)  [cleanup state]
   =/  call  (requested-call u.found call-id)
   ?~  call  [cleanup state]
-  ?.  |(=('list_mcp_tools' name.u.call) =('call_mcp_tool' name.u.call))  [cleanup state]
+  ?.  (mcp-request:ht name.u.call)  [cleanup state]
   =/  config  config:(play:hl log.u.found)
   =/  current  ?~(pending ~ (~(get by mcp-servers) server.u.pending))
   ::  Dispatch failures can arrive without a pending entry. For a dispatched
@@ -6370,7 +6518,7 @@
         ==
     ==
     'rejected: local MCP access or server configuration changed'
-  =?  body  =('list_mcp_tools' name.u.call)
+  =?  body  (mcp-discovery:ht name.u.call)
     (receipt:mcp args.u.call body)
   =^  recorded  u.found
     (record-all sid u.found ~[[%tool-completed call-id name.u.call body]])
@@ -6387,14 +6535,20 @@
   =/  session  u.found
   ?.  (request-current:hl session generation call-id)  `state
   =/  view  (play:hl log.session)
+  =/  tool-name=@t  (fall (requested-tool session call-id) 'http_fetch')
   =/  body=@t
     ?:  ?=(%cancel -.response)  'error: request cancelled by runtime'
     =/  status  status-code.response-header.response
     =/  text=@t
-      ?~  full-file.response  ''
-      (clip:ht q.data.u.full-file.response 8.000)
+      ?.  =('http_fetch' tool-name)
+        ?~  full-file.response  ''
+        (clip:ht q.data.u.full-file.response 8.000)
+      ::  A response with no body is paged as zero bytes, so an offset
+      ::  into it gets the same error as one past a body's end.
+      =/  call  (requested-call session call-id)
+      %+  fetch-result:effects  ?~(call '' args.u.call)
+      (fall full-file.response *mime-data:iris)
     (rap 3 'HTTP ' (scot %ud status) '\0a\0a' text ~)
-  =/  tool-name=@t  (fall (requested-tool session call-id) 'http_fetch')
   =?  body  =('curl' tool-name)  (response:curl:ht response)
   =/  provider  (~(get by search-requests) [sid call-id])
   =.  search-requests  (~(del by search-requests) [sid call-id])
@@ -6402,7 +6556,7 @@
     %+  configured-response:search
       response
     ?~(provider %brave u.provider)
-  =?  body  |(=('list_mcp_tools' tool-name) =('call_mcp_tool' tool-name))
+  =?  body  (mcp-request:ht tool-name)
     =/  call  (requested-call session call-id)
     ?~  call  'rejected: MCP request is no longer authorized'
     ?.  (call-granted:ht u.call (execution-tools sid tools.config.view))
@@ -6423,9 +6577,9 @@
         q.data.u.full-file.response
         ~
       ==
-    ?:(=('list_mcp_tools' tool-name) (receipt:mcp args.u.call full) full)
+    ?:((mcp-discovery:ht tool-name) (receipt:mcp args.u.call full) full)
   =?  body
-    ?&  !|(=('list_mcp_tools' tool-name) =('call_mcp_tool' tool-name))
+    ?&  !(mcp-request:ht tool-name)
         !(authorized-call sid call-id tool-name)
     ==
     'rejected: tool request is no longer authorized'

@@ -2,6 +2,20 @@
 /+  *test, cmd=harness-command, hl=harness, hs=harness-session, hj=harness-json,
     policy=harness-defaults
 |%
+++  test-follow-keeps-thread-grants-and-retention
+  =/  own  builtin-config:policy
+  =.  own  own(tools ~[%clay], system 'thread', zdr &)
+  =/  main  builtin-config:policy
+  =.  main
+    main(model 'main', url 'https://openrouter.ai/api/v1/chat/completions', system 'parent')
+  =/  next  (follow:cmd own main)
+  ;:  weld
+      (expect-eq !>(tools.own) !>(tools.next))
+      (expect-eq !>('thread') !>(system.next))
+      (expect-eq !>(&) !>(zdr.next))
+      (expect-eq !>('main') !>(model.next))
+      (expect-eq !>(own) !>((follow:cmd own main(url 'https://other.example/api'))))
+  ==
 ++  test-command-whitespace-and-model-path
   =/  want=(unit command:cmd)  `['model' 'vendor/model']
   (expect-eq !>(want) !>((parse:cmd ' \09/model vendor/model\0a')))

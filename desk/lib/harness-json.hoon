@@ -229,6 +229,7 @@
   |=  event=event:h
   ^-  json
   ?-  -.event
+    %context-reset  (pairs:enjs:format ~[['type' %s 'context-reset']])
       ?(%input-admitted %input-received %command-completed %memory-set %context-received)
     (input-event-json event)
       ?(%llm-reasoning %llm-requested %llm-routed %llm-completed %llm-failed)

@@ -23,7 +23,7 @@
   =.  cfg  cfg(key 'PRIVATE_KEY')
   =/  log=(list event:h)
     ~[[%llm-requested 0 %turn] [%input-admitted [%user 'PRIVATE_PROMPT']] [%config-replaced cfg]]
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  saved  saved(local-mcp-seen 1, sessions (my ~[['private-session' [log 1]]]))
   =/  loaded  (~(on-load head bowl) !>(saved))
   =/  response=client-response:iris

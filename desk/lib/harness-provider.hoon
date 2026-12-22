@@ -4,9 +4,10 @@
 /-  h=harness
 /+  hl=harness, ht=harness-tools, failure=harness-failure,
     context=harness-context, memory=harness-memory, capture=harness-memory-capture,
-    w=harness-provider-wire, anthropic=harness-anthropic, text=harness-text, runner=harness-runner
+    tc=harness-tool-context, w=harness-provider-wire, anthropic=harness-anthropic,
+    text=harness-text, runner=harness-runner
 |%
-+$  model-info  [id=@t context=(unit @ud)]
++$  model-info  [id=@t context=(unit @ud) preferred=(unit @ud)]
 ::  Reported prompt usage anchors the active context. Unmeasured additions
 ::  reserve one token per encoded byte, including current instructions/tools
 ::  and memory, whose contents can change outside the session log. Only an
@@ -20,12 +21,16 @@
   =/  additions
     =/  items  items.view
     =/  positions  positions.view
-    |-  ^-  (list item:h)
-        ?~  items  ~
-        ?~  positions  items
-        ?:  (gth i.positions at.u.measured)  items
+    |-  ^-  [items=(list item:h) positions=(list @ud)]
+        ?~  items  [~ ~]
+        ?~  positions  [items ~]
+        ?:  (gth i.positions at.u.measured)  [items positions]
         $(items t.items, positions t.positions)
-  =/  growth  (encoded-bytes view(items additions, summary ~) %turn skills)
+  =/  growth
+    %^  encoded-bytes
+      view(items items.additions, positions positions.additions, summary ~)
+      %turn
+    skills
   (add prompt.usage.u.measured (max completion.usage.u.measured growth))
 ::  Read one successful turn and its matching dispatch boundary. Checkpoint
 ::  usage measures summary work, not the retained conversation. A different
@@ -40,7 +45,7 @@
   |-  ^-  (unit [at=@ud usage=usage:h])
       ?~  log  ~
       =/  event  i.log
-      ?:  ?=(?(%checkpoint-completed %compaction-completed) -.event)  ~
+      ?:  ?=(?(%context-reset %checkpoint-completed %compaction-completed) -.event)  ~
       ?:  ?|  &(?=(%llm-failed -.event) (overflowed:hl err.event))
               &(?=(%compaction-failed -.event) (overflowed:hl err.event))
               &(?=(%halted -.event) (overflowed:hl reason.event))
@@ -56,7 +61,7 @@
   |-  ^-  (unit [at=@ud usage=usage:h])
       ?~  log  ~
       =/  event  i.log
-      ?:  ?=(?(%checkpoint-completed %compaction-completed) -.event)  ~
+      ?:  ?=(?(%context-reset %checkpoint-completed %compaction-completed) -.event)  ~
       =?  route  &(?=(%llm-routed -.event) =(req req.event))  `config.event
       ?:  &(?=(%llm-requested -.event) =(req req.event))
         ?~  route  ~
@@ -85,6 +90,7 @@
 ++  payload-with-capture
   |=  [=view:h kind=request-kind:h skills=(map @t skill:h) evidence=(unit @t) last=?]
   ^-  json
+  =?  items.view  =(%turn kind)  (project:tc view)
   =?  view  =(%memory kind)  view(tools.config ~, memory ~)
   =?  view  =(%compaction kind)
     %=  view
@@ -902,7 +908,9 @@
     ?:  ?=([~ %s *] slug)  `p.u.slug
     ?:(?=([~ %s *] model) `p.u.model ~)
   ?~  name  ~
-  `[u.name (model-context p.item)]
+  =/  capacity  (model-context p.item)
+  =/  preferred  (json-ud (~(get by p.item) 'context_window'))
+  `[u.name capacity preferred]
 ::  Subscription catalogs also advertise image/audio backends. Only language
 ::  models can serve a Harness conversation through the Responses transport.
 ::

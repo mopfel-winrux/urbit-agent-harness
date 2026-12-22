@@ -4,9 +4,32 @@
 /+  p=harness-tlon-policy
 |%
 ::
+::  The same actor can have separate conversations in different channels.
+::  Resolve the parent through the hand's identity map, never a session name.
+++  main
+  |=  [sid=@t saved=state-3:t]
+  ^-  (unit @t)
+  =/  lane  (~(get by lanes.saved) sid)
+  ?~  lane  ~
+  =/  to  to.u.lane
+  ?~  parent.to  ~
+  (~(get by identities.saved) actor.u.lane to(parent ~))
+::
+++  accept-proof
+  |=  [now=@da cutoff=@da saved=(map @uv @da) id=@uv at=@da]
+  ^-  (unit (map @uv @da))
+  =/  expires  (add at ~m10)
+  ?.  &((gth at cutoff) (lte at (add now ~m1)) (gte expires now))  ~
+  =.  saved
+    %-  my
+    %+  skim  ~(tap by saved)
+    |=([key=@uv until=@da] (gte until now))
+  ?:  |((~(has by saved) id) (gte ~(wyt by saved) 4.096))  ~
+  `(~(put by saved) id expires)
+::
 ++  detach-routes
-  |=  [saved=state-2:t hands=state:hh]
-  ^-  state-2:t
+  |=  [saved=state-3:t hands=state:hh]
+  ^-  state-3:t
   ::  Disabled bindings cannot authorize new input. Keep send receipts, but
   ::  start a fresh conversation so late results cannot enter its new history.
   =/  detached

@@ -103,6 +103,8 @@
     `[source role (clip:text body.item.input.event 768)]
       %tool-completed
     ?:  ?|  =('memory' name.event)
+            =('list_mcp_tools' name.event)
+            =('describe_mcp_tool' name.event)
             =('read_skill' name.event)
             =('run_subagent' name.event)
             =('ask_peer' name.event)

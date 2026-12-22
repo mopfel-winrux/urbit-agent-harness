@@ -15,11 +15,38 @@
   =/  fields  (action-fields topic)
   ?~  fields  (topic-help (topic-alias topic))
   =/  signature  (rap 3 topic '(' u.fields ')' ~)
+  ?:  =('search_notes' topic)
+    %^  cat  3  signature
+    %+  rap  3
+    :~  ' Example: {"action":"search_notes","query":"planning","notebook":"~zod/work"}. '
+        'Copy notebook from list_notebooks or omit it to search all readable notebooks. '
+        'Follow next_cursor even on empty pages with the same query and notebook. '
+        'Copy notebook and note_id from a hit into get_note.'
+    ==
+  ?:  =('get_note' topic)
+    %^  cat  3  signature
+    ' Example: {"action":"get_note","notebook":"~zod/work","note_id":"42"}. Copy both IDs from a search_notes hit. Omit revision for the current text.'
+  ?:  =('edit_note' topic)
+    %^  cat  3  signature
+    ' Example: {"action":"edit_note","notebook":"~zod/work","note_id":"42","revision":"3","text":"New body"}. Use the current revision from get_note and supply the full replacement text.'
+  ?:  =('create_bucket' topic)
+    %^  cat  3  signature
+    ' Example: {"action":"create_bucket","group":"~sampel-palnet/work","name":"design-files","title":"Design files"}. Copy group from list_groups. Use a lowercase slug up to 63 bytes. Check access with help(topic="files") before choosing readers and writers.'
   ?:  =('move_channel' topic)
     (cat 3 signature '. To reorder within the same section, supply index (0 first).')
   ?.  =('create_channel' topic)  signature
   %^  cat  3  signature
   '. All members can read. For Notes use create_channel(group,title,kind=notes,readers?) and omit name.'
+::
+++  invalid-call
+  |=  action=@t
+  ^-  @t
+  ?.  (known-action action)
+    'error: invalid_arg(action) unknown Tlon action. Call {"action":"help"} for topics, then request the relevant topic by name.'
+  %+  rap  3
+  :~  'error: invalid arguments or unavailable native state for action "'
+      action  '"; check '  (help action)
+  ==
 ::
 ++  action-fields
   |=  action=@t
@@ -29,8 +56,9 @@
     %'send_channel'  `'channel,text?,file?,video?,link?,title?,parent?'
     %'forward_message'  `'channel,message_id,parent?,to'
     ?(%'pin_message' %'unpin_message')  `'channel,message_id'
-    %'history'  `'(ship OR channel)?,parent?,cursor?,scope=here?'
-    %'search_history'  `'query,(ship OR channel)?,parent?,cursor?,scope=here|all?'
+    %'history'  `'(ship OR channel)?,parent?,cursor?,scope=here?,after?,before?,actor?'
+      %'search_history'
+    `'query,(ship OR channel)?,parent?,cursor?,scope=here|all?,after?,before?,actor?'
     %'react'  `'ship OR channel,message_id,emoji,parent?'
     %'unreact'  `'ship OR channel,message_id,parent?'
     %'get_message'  `'message_id,(ship OR channel)?,parent?,offset?,scope=here?'
@@ -83,11 +111,12 @@
     ?(%'get_club' %'accept_club_invite' %'decline_club_invite' %'leave_club')  `'club'
     %'invite_to_club'  `'club,ship'
     %'send_club'  `'club,text,parent?'
-    %'club_history'  `'club,parent?,cursor?'
-    %'search_club_history'  `'club,query,parent?,cursor?'
+    %'club_history'  `'club,parent?,cursor?,after?,before?,actor?'
+    %'search_club_history'  `'club,query,parent?,cursor?,after?,before?,actor?'
     %'get_club_message'  `'club,message_id,parent?,offset?'
     %'delete_club_message'  `'club,message_id,parent?,confirm=message_id'
-    ?(%'list_dms' %'list_groups' %'list_contacts' %'list_group_invites')  `''
+    %'list_dms'  `'offset?'
+    ?(%'list_groups' %'list_contacts' %'list_group_invites')  `''
     %'list_clubs'  `''
   ==
 ::
@@ -98,6 +127,7 @@
     ?(%'get_notebook' %'list_folders' %'list_notes' %'join_notebook')  `'notebook'
     ?(%'leave_notebook' %'accept_notebook_invite' %'decline_notebook_invite')  `'notebook'
     %'list_notebook_members'  `'notebook,offset?'
+    %'search_notes'  `'query,notebook?,cursor?'
     %'get_note'  `'notebook,note_id,revision?,offset?'
     ?(%'note_revisions' %'get_note_publication')  `'notebook,note_id'
     %'create_notebook'  `'title,group?,readers?'
@@ -136,6 +166,9 @@
     %'create_bucket_folder'  `'bucket,name,folder_id?'
     %'rename_bucket_entry'  `'bucket,entry_id,name'
     %'move_bucket_entry'  `'bucket,entry_id,new_parent?'
+    %'bucket_file_url'  `'bucket,entry_id'
+    %'delete_upload'  `'url,confirm=url'
+    %'delete_bucket'  `'bucket,confirm=bucket'
     %'delete_bucket_folder'  `'bucket,entry_id'
     %'set_bucket_writers'  `'bucket,writers'
     ?(%'upload_image' %'upload_file')  `'url OR path'
@@ -172,7 +205,7 @@
     %+  rap  3
     :~  'list_contacts; list_groups (member_count, my_roles, is_admin); get_group(group); '
         'list_channels(group?) lists one group\'s channels, or with no group every channel in every joined group with its group. create_group(name,title,description?,privacy?,owner?) makes a group this ship hosts. One made for your owner belongs on their ship: before making it, run list_mcp_servers, and when a server acts on your owner\'s account, create it there instead. '
-        'invite_to_group(group,ship); create_invite_link(group) makes a shareable https://invite.tlon.io link: the first call asks %reel for it and a later call returns it; private and secret groups need the host or an admin. Joining through someone else\'s link is not supported here. join_group(group); leave_group(group); create_channel(group,name,title,description?,kind=chat|diary|heap?) or create_channel(group,title,kind=notes,readers?). Channel kinds in the app: Chat is chat, Gallery is heap, Notebook is notes. Sections arrange a group\'s channels: list_sections(group); create_section(group,title); rename_section(group,section,title); delete_section(group,section) for an empty section other than default; move_channel(group,channel,section,index?) puts a channel last in another section, and with index (0 first) reorders it within its own; order_sections(group,order) takes every section ID once. Arranging needs the group host or an admin. join_channel(channel) and leave_channel(channel) join or leave one chat or gallery channel without leaving the group. '
+        'invite_to_group(group,ship); create_invite_link(group) makes a shareable https://invite.tlon.io link: the hand waits up to ten seconds for %reel to provide it; private and secret groups need the host or an admin. Joining through someone else\'s link is not supported here. join_group(group); leave_group(group); create_channel(group,name,title,description?,kind=chat|diary|heap?) or create_channel(group,title,kind=notes,readers?). Channel kinds in the app: Chat is chat, Gallery is heap, Notebook is notes. Sections arrange a group\'s channels: list_sections(group); create_section(group,title); rename_section(group,section,title); delete_section(group,section) for an empty section other than default; move_channel(group,channel,section,index?) puts a channel last in another section, and with index (0 first) reorders it within its own; order_sections(group,order) takes every section ID once. Arranging needs the group host or an admin. join_channel(channel) and leave_channel(channel) join or leave one chat or gallery channel without leaving the group. '
         'Groups: list_members(group); update_group(group,title?,description?,image?,cover?); update_channel(group,channel,title?,description?,image?,cover?); image and cover are an http(s) URL or a color. '
         'Metadata updates preserve omitted fields and existing channel permissions; at least one edited field is required. '
         'Roles: list_roles(group); create_role(group,role,title,description?); update_role(group,role,title?,description?); '
@@ -199,7 +232,7 @@
       %'notes'
     %+  rap  3
     :~
-      'Notes (requires native %notes): list_notebooks; list_notebook_invites; get_notebook(notebook); list_notebook_members(notebook,offset?); list_folders/list_notes(notebook); get_note(notebook,note_id,revision?,offset?); note_revisions(notebook,note_id). Member roles are the native owner/editor/viewer map, not proof of current access: group notebooks additionally enforce live group reader permissions, and revoked members can remain in that map. get_notebook includes observed group channel listings/readers. '
+      'Notes (requires native %notes): list_notebooks; list_notebook_invites; get_notebook(notebook); list_notebook_members(notebook,offset?); list_folders/list_notes(notebook); search_notes(query,notebook?,cursor?) across readable notebooks, following next_cursor even on empty pages; get_note(notebook,note_id,revision?,offset?); note_revisions(notebook,note_id). Member roles are the native owner/editor/viewer map, not proof of current access: group notebooks additionally enforce live group reader permissions, and revoked members can remain in that map. get_notebook includes observed group channel listings/readers. '
       'create_notebook(title,group?,readers?); rename_notebook(notebook,title); delete_notebook(notebook,confirm=notebook); set_notebook_visibility(notebook,visibility=private|public,confirm=notebook); invite_to_notebook(notebook,ship); join_notebook/leave_notebook/accept_notebook_invite/decline_notebook_invite(notebook). Omitted group creates a private standalone notebook. Supplying group creates a native group-linked Notes channel, with readers as a JSON-array string of exact group role IDs (default [] means all group members); requires group admin authority. Native Notes chooses the notebook/channel name. create_channel(group,title,kind=notes,readers?) is an alias: omit name/description; update_channel can set description later. Creation returns its notebook and channel IDs and group_listing_verified; inspect get_notebook before writing if false. Standalone visibility=public lets anyone join as an editor; obtain explicit sharing authorization. Group notebooks use group readers instead, and standalone visibility changes are rejected for them. '
       'Notes import: plan_notes_import(notebook,folder_id,tree); import_notes(notebook,folder_id,tree,revision,confirm=notebook/folder/folder_id). tree is a JSON-array string: [{"type":"note","title":"Name","text":"Markdown"},{"type":"folder","title":"Folder","children":[...]}]. Flat and nested batches add new items, never overwrite existing items. Max 65536 encoded bytes, 100 total nodes, 8 folder levels; titles 128 bytes and note bodies 16384 bytes. Preview first, then use its revision and confirm for exactly the same payload. Destination changes or a successful prior import invalidate the token. No implicit desktop/file reads. '
       'Diary migration: plan_notes_migration(channel,notebook?,folder_id?); migrate_notes(channel,notebook,folder_id?,revision,confirm,allow_write_widening?). First preview the locally hosted diary; create_notebook using its suggested_title, group and exact readers; then re-plan with the target notebook. Target must be locally hosted in the same group with identical readers. Use the returned revision/confirm; each application imports at most 64 notes or 128KiB, then re-plan until complete=true. Up to 5000 source rows/8MiB converted content; oversized data is rejected, never clipped. write_widening=true means former readers may gain editing rights (including open public groups); proceed only with explicit user consent and allow_write_widening="true". Source and target/permission changes invalidate the plan. Exact previously imported notes are skipped; edited/moved imports or changed source posts conflict and require manual resolution. The original diary, comments, reactions and revision history are retained unchanged, never automatically renamed/deleted; native references become readable links/text, original attribution/timestamps stay in Markdown. Never retry an uncertain batch automatically; inspect/re-plan first. '
@@ -223,15 +256,16 @@
       %'files'
     %+  rap  3
     :~
-      'Buckets are a group\'s shared files and folders: list_buckets; list_bucket_files(bucket,folder_id?) lists one folder, the root when folder_id is omitted; search_bucket_files(bucket,query) matches names, uploaders and file types. create_bucket(group,name,title,readers?,writers?) needs the group host or an admin; readers and writers are JSON-array strings of role IDs, [] meaning everyone. create_bucket_folder(bucket,name,folder_id?); rename_bucket_entry(bucket,entry_id,name); move_bucket_entry(bucket,entry_id,new_parent?), the root when new_parent is omitted; delete_bucket_folder(bucket,entry_id) for an empty folder; set_bucket_writers(bucket,writers). Reading, uploading or deleting a file\'s contents is done in the app, not here. Files: upload_image(url OR path); upload_file(url OR path). Requires configured Tlon storage. URL sources must be public HTTPS DNS names, with no redirects or credentials. Clay paths are /desk/path/ext and additionally require the conversation\'s Clay read grant; operating-system paths are not supported. Limit 8 MiB. Supports PNG/JPEG/GIF/WebP images, text, Markdown, CSV, JSON, PDF, ZIP, MP3/OGG/WAV, MP4 and binary downloads; HTML, SVG and executable MIME types are not supported. Uploads may be publicly accessible under storage policy; upload only user-authorized material. '
+      'Buckets are a group\'s shared files and folders: list_buckets; list_bucket_files(bucket,folder_id?) lists one folder, the root when folder_id is omitted; search_bucket_files(bucket,query) matches names, uploaders and file types. create_bucket(group,name,title,readers?,writers?) needs the group host or an admin; readers and writers are JSON-array strings of role IDs, [] meaning everyone. create_bucket_folder(bucket,name,folder_id?); rename_bucket_entry(bucket,entry_id,name); move_bucket_entry(bucket,entry_id,new_parent?), the root when new_parent is omitted; delete_bucket_folder(bucket,entry_id) for an empty folder; set_bucket_writers(bucket,writers). bucket_file_url(bucket,entry_id) returns a temporary read link. Keep it private. Upload or delete individual bucket files in the app. delete_bucket(bucket,confirm=bucket) removes the entire bucket and requires group admin rights and explicit user approval. Files: upload_image(url OR path); upload_file(url OR path). delete_upload(url,confirm=url) deletes a Harness upload on this ship\'s custom S3 after explicit user approval. Requires configured Tlon storage. URL sources must be public HTTPS DNS names, with no redirects or credentials. Clay paths are /desk/path/ext and additionally require the conversation\'s Clay read grant; operating-system paths are not supported. Limit 8 MiB. Supports PNG/JPEG/GIF/WebP images, text, Markdown, CSV, JSON, PDF, ZIP, MP3/OGG/WAV, MP4 and binary downloads; HTML, SVG and executable MIME types are not supported. Uploads may be publicly accessible under storage policy; upload only user-authorized material. '
     ==
   ==
 ++  message-help
   %+  rap  3
   :~  'send_dm(ship,text); send_channel(channel,text). '
-      'A full ~ship name in text, such as ~sampel-palnet, becomes a mention that notifies that ship: to tag or ping someone, include theirs. forward_message(channel,message_id,parent?,to) posts a reference card to that post in to (a ~ship DM, or a joined chat/gallery channel); it adds no text. pin_message(channel,message_id) pins a root post to the top of the channel, unpin_message(channel,message_id) removes it; pinning needs the channel host or a group admin. Attachments: send_channel and send_dm take file or video, a public https URL, sent with or without text; a gallery (heap) post takes one attachment and an optional title. link(http(s) URL) with an optional title posts a bare link card to a gallery channel, with no text. Images are standalone ![description](https://url) lines in text. Conversation actions: list_dms; history(parent?,cursor?) and search_history(query,parent?,cursor?) default to the current conversation and thread, as do get_message and history_around. Pass scope=here or supply ship or channel for an explicit target. search_history(query,scope=all) searches every DM, group DM and joined chat or gallery channel, the newest 500 messages and their replies in each, and returns the 20 newest matches with where each was. '
+      'A full ~ship name in text, such as ~sampel-palnet, becomes a mention that notifies that ship: to tag or ping someone, include theirs. forward_message(channel,message_id,parent?,to) posts a reference card to that post in to (a ~ship DM, or a joined chat/gallery channel); it adds no text. pin_message(channel,message_id) pins a root post to the top of the channel, unpin_message(channel,message_id) removes it; pinning needs the channel host or a group admin. Attachments: send_channel and send_dm take file or video, a public https URL, sent with or without text; a gallery (heap) post takes one attachment and an optional title. link(http(s) URL) with an optional title posts a bare link card to a gallery channel, with no text. Images are standalone ![description](https://url) lines in text. Conversation actions: list_dms(offset?) returns nickname, latest message and unread count; history(parent?,cursor?) and search_history(query,parent?,cursor?) default to the current conversation and thread, as do get_message and history_around. Pass scope=here or supply ship or channel for an explicit target. search_history(query,scope=all) searches every DM, group DM and joined chat or gallery channel, the newest 500 messages and their replies in each, and returns the 20 newest matches with where each was. '
       'react(ship OR channel,message_id,emoji,parent?); unreact(ship OR channel,message_id,parent?). '
       'send_dm/send_channel also accept parent to message a thread in another conversation. '
+      'History and search (including group DMs) accept actor=~ship, after and before (inclusive UTC date or RFC3339). Keep the same target, query and filters for next_cursor, even on empty pages. '
       'Use exact message_id values from history; parent is the root message_id, including its author for DMs. '
       'History returns up to 20 messages (800 bytes each); search scans up to 64 rows per page. Follow next_cursor even on empty search pages. '
       'Search checks complete message text, including beyond the displayed preview. get_message(message_id,parent?,offset?) returns the full body in UTF-8-safe chunks; follow next_offset. '
@@ -239,7 +273,7 @@
       'For a group DM hit, use club_history(club,parent?,cursor?) for context or get_club_message(club,message_id,parent?) for the exact post. Keep the hit\'s parent for replies. club_history starts with the newest page. Pass next_cursor as cursor with the same club and parent until you find the hit or next_cursor is null. Use search_club_history(club,query,parent?,cursor?) to search that group DM. '
       'resolve_citation(citation,offset?) follows a native /1/group/... or /1/chan/... citation into already accessible groups, posts, replies or Notes, and a post or reply it reads names its channel and citation. Pass the path alone or the whole [citation: ...] text from a message; ids may be plain or dot-grouped decimal. It does not join anything or read arbitrary desks. '
       'edit_message(channel,message_id,text,parent?) edits this ship\'s own channel post or reply, preserving metadata. Native Tlon cannot edit DM or group-DM messages. delete_message(ship OR channel,message_id,confirm=message_id,parent?) requires explicit user authorization; native channel moderation permissions apply. accept_dm(ship) and decline_dm(ship) resolve pending DM invitations only. '
-      'Cursors belong only to the same destination, parent and query. Reactions require a message in the latest 20 messages of that conversation/thread. '
+      'Cursors belong only to the same destination, parent and query. Reactions require a live message in that conversation or thread. '
   ==
 ++  common-help
   %+  rap  3
@@ -286,7 +320,10 @@
   ==
 ++  routing-fields
   ^-  (list [@t json])
-  :~  ['action' (field 'Action name; use help for the full contract')]
+  :~  :*  'action'
+          %-  field
+          'Action name. Prefer targeted search over reading every item. Copy exact IDs from results. For unfamiliar actions or validation errors, check {"action":"help","topic":"<action>"} before trying again.'
+      ==
       ['topic' (field 'Action name for its arguments, or help topic. Omit for the index.')]
       :*  'ship'
           %-  field
@@ -375,6 +412,9 @@
   :~  :*  'offset'
           (field 'Directory or full-message byte offset, decimal string; defaults to 0')
       ==
+      ['after' (field 'Inclusive start date (UTC) or RFC3339 timestamp')]
+      ['before' (field 'Inclusive end date (UTC) or RFC3339 timestamp')]
+      ['actor' (field 'Only messages by this ~ship')]
       ['filter' (field 'Activity filter: all, mentions, replies or unreads')]
       :*  'level'
           %-  field
@@ -410,7 +450,7 @@
       ['bucket' (field 'Exact ~ship/name bucket ID from list_buckets')]
       ['entry_id' (field 'Exact decimal-string entry ID from list_bucket_files')]
       ['writers' (field 'Bucket writers: JSON-array string of role IDs; [] means every reader')]
-      ['query' (field 'Case-insensitive history search, 1..128 bytes')]
+      ['query' (field 'Case-insensitive Notes or history search, 1..128 bytes')]
       :*  'cursor'
           %-  field
           'Opaque next_cursor from the same destination, parent and query; omit for newest page'
@@ -419,7 +459,7 @@
 ::
 ++  file-fields
   ^-  (list [@t json])
-  :~  ['url' (field 'Public HTTPS source URL for upload_image or upload_file')]
+  :~  ['url' (field 'Public HTTPS upload source or exact public URL for delete_upload')]
       :*  'path'
           %-  field
           'Ship-local Clay file /desk/path/ext; requires a matching Clay read grant, not an operating-system path'
@@ -571,7 +611,11 @@
   |=  [args=json rows=(list json)]
   ^-  json
   =/  start  (offset args)
-  =/  remaining  (slag start rows)
+  (directory-page start (lent rows) (slag start rows))
+::
+++  directory-page
+  |=  [start=@ud total=@ud remaining=(list json)]
+  ^-  json
   =/  selected=[count=@ud bytes=@ud items=(list json)]  [0 0 ~]
   ::  Keep complete rows within the row and encoded-byte limits.
   =.  selected
@@ -589,7 +633,7 @@
       ==
     $(remaining t.remaining)
   =/  next-offset  (add start count.selected)
-  =/  more  (gth (lent rows) next-offset)
+  =/  more  (gth total next-offset)
   %-  pairs:enjs:format
   :~  ['items' %a (flop items.selected)]
       ['has_more' %b more]

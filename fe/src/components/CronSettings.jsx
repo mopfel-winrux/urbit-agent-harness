@@ -40,6 +40,8 @@ export default function CronSettings() {
     {schedules.value?.map((job) => <article key={job.id} className="trusted-ship">
       <p><strong>{job.prompt}</strong></p>
       <p><code>{job.schedule}</code> {job.timezone || 'UTC'} · {job.kind === 'reminder' ? 'literal reminder' : 'model task'} · {job.state} · {job.remaining} runs remaining</p>
+      {job.contextMode === 'isolated' && <p className="field-note">Each run starts fresh with the last successful result.</p>}
+      {job.contextMode === 'continuous' && <p className="field-note">Each run continues the same conversation.</p>}
       <p className="field-note">Hand: {job.hand || 'unknown'}{job.destination && <> · Destination: {job.destination}</>}</p>
       <p className="field-note">{job.state === 'active' ? `Next: ${job.next} · ` : ''}Execution: {job.execution || 'not admitted'} · Delivery: {job.delivery || 'not published'}</p>
       {job.evidenceAvailable === false && <p className="field-note">The head is unavailable; execution and delivery evidence cannot currently be read.</p>}

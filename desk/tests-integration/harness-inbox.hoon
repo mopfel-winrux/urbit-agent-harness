@@ -16,15 +16,15 @@
   =.  our.bowl  ~zod
   =.  src.bowl  ~zod
   =.  now.bowl  ~2026.9.12
-  =/  saved=state-0  *state-0
+  =/  saved=current-state  *current-state
   =.  tasks.workspace.saved
     (my ~[['task' ['project' 'Read-only fixture' 'No effects' 1 %blocked ~ '' ~ now.bowl]]])
   =/  loaded  (~(on-load head bowl) !>(saved))
-  =/  before  !<(state-0 ~(on-save +.loaded bowl))
+  =/  before  !<(current-state ~(on-save +.loaded bowl))
   =/  frame=@t  '{"jsonrpc":"2.0","id":1,"method":"harness/inbox","params":{"state":"attention"}}'
   =/  =update:v1:ac  [%messages connection %agent ~[[1 now.bowl frame]]]
   =/  read  (~(on-agent +.loaded bowl) /acp/watch [%fact %acp-update-1 !>(update)])
-  =/  after  !<(state-0 ~(on-save +.read bowl))
+  =/  after  !<(current-state ~(on-save +.read bowl))
   =/  payload=@t
     =/  cards  -.read
     |-  ^-  @t

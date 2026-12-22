@@ -4,8 +4,9 @@
     ct=tlon-contacts, a=tlon-activity-ver, mt=tlon-meta
 /+  story=harness-tlon-story, profile=harness-tlon-profile,
     ht=harness-tools, publication=harness-tlon-publication,
-    hist=harness-tlon-history, onboarding=harness-tlon-onboarding,
-    paths=harness-tlon-paths
+    hist=harness-tlon-history, attachment=harness-tlon-attachment,
+    onboarding=harness-tlon-onboarding,
+    paths=harness-tlon-paths, proof=tlon-channel-proof, message=harness-tlon-message-tool
 |_  bowl=bowl:gall
 +*  read-path  ~(. paths [our now]:bowl)
 +$  card  card:agent:gall
@@ -104,6 +105,65 @@
     ~
   `[%dm-post [id:-.post time] [%ship who] content:+.post |]
 ::
+++  joined
+  |=  nest=[kind=@tas ship=@p name=@tas]
+  ^-  ?
+  ?.  .^(? %gu /(scot %p our.bowl)/channels/(scot %da now.bowl)/$)  |
+  .^(? %gu (channel:read-path %v4 nest))
+::
+++  speaker
+  |=  author=author:v9:dv
+  ^-  @p
+  ?@(author author ship.author)
+::
+::  Only read replies while their parent is live. A missing parent's
+::  replies scry fails rather than returning an empty page.
+++  channel-message
+  |=  event=incoming-event:v8:a
+  ^-  (unit message:proof)
+  =/  read  ~(. message bowl)
+  ?+  -.event  ~
+      %post
+    ?.  (joined channel.event)  ~
+    =/  post  (find-post:read channel.event time.key.event)
+    ?~  post  ~
+    ?.  =(p.id.key.event (speaker author:+.+.u.post))  ~
+    `[%post +.+.u.post]
+  ::
+      %reply
+    ?.  (joined channel.event)  ~
+    ?~  (find-post:read channel.event time.parent.event)  ~
+    =/  reply  (find-reply:read channel.event time.parent.event time.key.event)
+    ?~  reply  ~
+    ?.  =(p.id.key.event (speaker author:+.+.u.reply))  ~
+    `[%reply time.parent.event +.+.u.reply]
+  ==
+::
+::  +owner-proof: authenticate exactly the message the hand will admit.
+::  activity carries the story separately. An edit, deletion or a different
+::  host copy between the event and this read must not authorize that story.
+::
+++  owner-proof
+  |=  event=incoming-event:v8:a
+  ^-  (unit [id=@uv at=@da])
+  ?.  ?=(?(%post %reply) -.event)  ~
+  =/  who  p.id.key.event
+  =/  [nest=nest:dv story=story:v10:dv]
+    ?:  ?=(%post -.event)  [channel.event content.event]
+    [channel.event content.event]
+  =/  found  (channel-message event)
+  ?~  found  ~
+  =*  msg  u.found
+  =/  =memo:v10:dv
+    ?:(?=(%post -.msg) -.essay.msg -.reply-essay.msg)
+  ?.  =(story content.memo)  ~
+  =/  signed  (verify:proof our.bowl now.bowl who nest ~ msg)
+  ?~  signed  ~
+  ::  The host assigns ids and can resend under a new one. Deduplicate by
+  ::  the sender's client id in this channel or thread, including retries.
+  =/  parent=(unit @da)  ?:(?=(%post -.msg) ~ `parent.msg)
+  `[(sham [who nest parent sent.memo]) u.signed]
+::
 ++  onboarding-request
   |=  event=incoming-event:v8:a
   ^-  (unit @t)
@@ -154,22 +214,22 @@
     :*  (rap 3 (scot %p p.id:-.post) '/' (scot %da q.id:-.post) ~)
         ?@(author author ship.author)
         sent:+.post
-        (clip:ht (story-to-text:story content:+.post) 800)
+        (clip:ht (text-with-blob:attachment content:+.post blob:+.post) 800)
     ==
       %channel
     ?^  parent.to
       ::  Fetch one outline around the exact parent, never all thread replies.
-      =/  page=paged-posts:v9:dv
-        .^  paged-posts:v9:dv  %gx
-          %+  weld  (channel-posts:read-path %v4 nest.to)
-          /older/(scot %ud +(u.parent.to))/1/outline/channel-posts-4
+      =/  page=paged-posts:v10:dv
+        .^  paged-posts:v10:dv  %gx
+          %+  weld  (channel-posts:read-path %v5 nest.to)
+          /older/(scot %ud +(u.parent.to))/1/outline/channel-posts-5
         ==
-      =/  post  (get:on-posts:v9:dv posts.page u.parent.to)
+      =/  post  (get:on-posts:v10:dv posts.page u.parent.to)
       ?>  ?=([~ %& *] post)
-      =/  =replies:v9:dv
-        .^  replies:v9:dv  %gx
-          %+  weld  (channel-replies:read-path %v4 nest.to u.parent.to)
-          /newest/19/channel-replies-4
+      =/  =replies:v10:dv
+        .^  replies:v10:dv  %gx
+          %+  weld  (channel-replies:read-path %v5 nest.to u.parent.to)
+          /newest/19/channel-replies-5
         ==
       (channel-thread:hist +.u.post replies)
     =/  page=paged-posts:v9:dv
@@ -186,7 +246,7 @@
     :*  (scot %da id:-.post)
         ?@(author author ship.author)
         sent:+.+.post
-        (clip:ht (story-to-text:story content:+.+.post) 800)
+        (clip:ht (text-with-blob:attachment content:+.+.post blob:+.+.post) 800)
     ==
   ==
 ::
@@ -203,14 +263,9 @@
       ['text' %s text]
   ==
 ::
-++  reaction
+++  react-to
   |=  [wire=wire to=destination:t message=@t emoji=(unit @t)]
   ^-  card
-  ::  Match a concrete message in the bounded current-chat projection. A
-  ::  guessed ID or a model-supplied destination cannot expand this effect.
-  ?>  %+  lien  (history to)
-      |=  [id=@t author=@p sent=@da text=@t]
-      =(id message)
   ?-  -.to
       %dm
     =/  parts  (need (rush (cat 3 '/' message) stap))
@@ -257,6 +312,19 @@
   ^-  card
   [%pass wire %agent [our.bowl %contacts] %poke %contact-action-1 !>(`action:ct`[%self fields])]
 ::
+++  nickname
+  |=  who=@p
+  ^-  (unit @t)
+  =/  base=path  /(scot %p our.bowl)/contacts/(scot %da now.bowl)
+  ?.  .^(? %gu (snoc base %$))  ~
+  =/  known=path  (weld base /v1/peer/(scot %p who))
+  ?.  .^(? %gu known)  ~
+  =/  far  .^(foreign:ct %gx (snoc known %contact-foreign-0))
+  ?~  for.far  ~
+  =/  nick  (~(get by con.for.far) %nickname)
+  ?.  ?=([~ %text *] nick)  ~
+  ?:  =('' p.u.nick)  ~
+  `p.u.nick
 ++  contacts
   ^-  json
   =/  =directory:ct
